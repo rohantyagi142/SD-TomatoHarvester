@@ -26,7 +26,20 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+typedef struct AxisGPIO {
+	uint16_t motor_en_pin;
+	GPIO_TypeDef* motor_en_port;
+	uint16_t motor_dir_pin;
+	GPIO_TypeDef* motor_dir_port;
+	unsigned int extend_dir;  // Whichever GPIO direction moves the motor towards its associated limit switch.
+	uint16_t motor_step_pin;
+	GPIO_TypeDef* motor_step_port;
 
+	uint16_t limit_pin;
+	GPIO_TypeDef* limit_port;
+
+	unsigned long int step_range;  // Range of motor in steps
+} AxisGPIO;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -44,7 +57,57 @@ unsigned int home_state = 0;
 TIM_HandleTypeDef htim1;
 
 /* USER CODE BEGIN PV */
+const AxisGPIO xh_axis = {
+	XH_EN_Pin,
+	XH_EN_GPIO_Port,
+	XH_DIR_Pin,
+	XH_DIR_GPIO_Port,
+	GPIO_PIN_SET,
+	XH_STEP_Pin,
+	XH_STEP_GPIO_Port,
+	XH_LIMIT_Pin,
+	XH_LIMIT_GPIO_Port,
+	100000
+};
 
+const AxisGPIO xl_axis = {
+	XL_EN_Pin,
+	XL_EN_GPIO_Port,
+	XL_DIR_Pin,
+	XL_DIR_GPIO_Port,
+	GPIO_PIN_RESET,
+	XL_STEP_Pin,
+	XL_STEP_GPIO_Port,
+	XL_LIMIT_Pin,
+	XL_LIMIT_GPIO_Port,
+	100000
+};
+
+const AxisGPIO y_axis = {
+	Y_EN_Pin,
+	Y_EN_GPIO_Port,
+	Y_DIR_Pin,
+	Y_DIR_GPIO_Port,
+	GPIO_PIN_RESET,
+	Y_STEP_Pin,
+	Y_STEP_GPIO_Port,
+	Y_LIMIT_Pin,
+	Y_LIMIT_GPIO_Port,
+	100000
+};
+
+const AxisGPIO z_axis = {
+	Z_EN_Pin,
+	Z_EN_GPIO_Port,
+	Z_DIR_Pin,
+	Z_DIR_GPIO_Port,
+	GPIO_PIN_RESET,
+	Z_STEP_Pin,
+	Z_STEP_GPIO_Port,
+	Z_LIMIT_Pin,
+	Z_LIMIT_GPIO_Port,
+	100000
+};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -61,6 +124,36 @@ void delay_us(uint32_t us)
 {
     uint32_t start = __HAL_TIM_GET_COUNTER(&htim1);
     while((__HAL_TIM_GET_COUNTER(&htim1) - start) < us);
+}
+
+// This is a blocking function
+void home_axis(AxisGPIO axis_gpio) {
+
+	// Enable the motor and set the direction to the direction that moves the motor towards the limit switch
+	HAL_GPIO_WritePin(axis_gpio.motor_en_port, axis_gpio.motor_en_pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(axis_gpio.motor_dir_port, axis_gpio.motor_dir_pin, axis_gpio.extend_dir ? GPIO_PIN_RESET : GPIO_PIN_SET);
+
+	// Home the axis
+	while(HAL_GPIO_ReadPin(axis_gpio.limit_port, axis_gpio.limit_pin) == GPIO_PIN_RESET) {
+		delay_us(300);
+		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_SET);
+		delay_us(300);
+		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_RESET);
+	}
+
+	HAL_Delay(500);
+
+	// Move the axis to the middle of its range
+	HAL_GPIO_WritePin(axis_gpio.motor_dir_port, axis_gpio.motor_dir_pin, axis_gpio.extend_dir ? GPIO_PIN_SET : GPIO_PIN_RESET);
+	for(unsigned int i = 0; i < (axis_gpio.step_range >> 2); i++) {
+		delay_us(150);
+		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_SET);
+		delay_us(150);
+		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_RESET);
+	}
+
+	// Disable motor
+	HAL_GPIO_WritePin(axis_gpio.motor_en_port, axis_gpio.motor_en_pin, GPIO_PIN_SET);
 }
 /* USER CODE END 0 */
 
@@ -96,6 +189,10 @@ int main(void)
   MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
   HAL_TIM_Base_Start(&htim1);
+
+  home_axis(xl_axis);
+  home_axis(y_axis);
+  home_axis(z_axis);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -103,14 +200,7 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_SET);
-	while(HAL_GPIO_ReadPin(Y_LIMIT_GPIO_Port, Y_LIMIT_Pin) == GPIO_PIN_RESET) {
-		HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_SET);
-		delay_us(300);
-		HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_RESET);
-		delay_us(300);
-	}
+
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
@@ -228,36 +318,49 @@ static void MX_GPIO_Init(void)
   /* GPIO Ports Clock Enable */
   __HAL_RCC_GPIOE_CLK_ENABLE();
   __HAL_RCC_GPIOC_CLK_ENABLE();
+  __HAL_RCC_GPIOF_CLK_ENABLE();
   __HAL_RCC_GPIOH_CLK_ENABLE();
   __HAL_RCC_GPIOA_CLK_ENABLE();
   __HAL_RCC_GPIOB_CLK_ENABLE();
-  __HAL_RCC_GPIOD_CLK_ENABLE();
   __HAL_RCC_GPIOG_CLK_ENABLE();
+  __HAL_RCC_GPIOD_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOE, Z_DIR_Pin|Z_EN_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOE, Z_DIR_Pin|XL_DIR_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOC, Y_STEP_Pin|XH_EN_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, X_STEP_Pin|X_DIR_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, XL_EN_Pin|RLED_Pin|YLED_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOG, Y_EN_Pin|Z_STEP_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, XH_STEP_Pin|XH_DIR_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOG, XL_STEP_Pin|Z_STEP_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, RLED_Pin|YLED_Pin, GPIO_PIN_RESET);
+
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pin : Z_DIR_Pin */
-  GPIO_InitStruct.Pin = Z_DIR_Pin;
+  /*Configure GPIO pins : Z_DIR_Pin XL_DIR_Pin */
+  GPIO_InitStruct.Pin = Z_DIR_Pin|XL_DIR_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(Z_DIR_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOE, &GPIO_InitStruct);
 
   /*Configure GPIO pin : Z_EN_Pin */
   GPIO_InitStruct.Pin = Z_EN_Pin;
@@ -269,14 +372,14 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin : Y_LIMIT_Pin */
   GPIO_InitStruct.Pin = Y_LIMIT_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(Y_LIMIT_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : Y_LIMITC13_Pin */
-  GPIO_InitStruct.Pin = Y_LIMITC13_Pin;
+  /*Configure GPIO pins : Z_LIMIT_Pin XH_LIMIT_Pin XL_LIMIT_Pin */
+  GPIO_InitStruct.Pin = Z_LIMIT_Pin|XH_LIMIT_Pin|XL_LIMIT_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(Y_LIMITC13_GPIO_Port, &GPIO_InitStruct);
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  HAL_GPIO_Init(GPIOF, &GPIO_InitStruct);
 
   /*Configure GPIO pin : Y_STEP_Pin */
   GPIO_InitStruct.Pin = Y_STEP_Pin;
@@ -285,6 +388,20 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(Y_STEP_GPIO_Port, &GPIO_InitStruct);
 
+  /*Configure GPIO pin : XL_EN_Pin */
+  GPIO_InitStruct.Pin = XL_EN_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(XL_EN_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : XH_STEP_Pin XH_DIR_Pin */
+  GPIO_InitStruct.Pin = XH_STEP_Pin|XH_DIR_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
   /*Configure GPIO pin : XH_EN_Pin */
   GPIO_InitStruct.Pin = XH_EN_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
@@ -292,19 +409,12 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(XH_EN_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : X_STEP_Pin X_DIR_Pin */
-  GPIO_InitStruct.Pin = X_STEP_Pin|X_DIR_Pin;
+  /*Configure GPIO pins : XL_STEP_Pin Z_STEP_Pin */
+  GPIO_InitStruct.Pin = XL_STEP_Pin|Z_STEP_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : XL_EN_Pin */
-  GPIO_InitStruct.Pin = XL_EN_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
-  HAL_GPIO_Init(XL_EN_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);
 
   /*Configure GPIO pins : RLED_Pin YLED_Pin */
   GPIO_InitStruct.Pin = RLED_Pin|YLED_Pin;
@@ -327,13 +437,6 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(Y_EN_GPIO_Port, &GPIO_InitStruct);
-
-  /*Configure GPIO pin : Z_STEP_Pin */
-  GPIO_InitStruct.Pin = Z_STEP_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(Z_STEP_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : Y_DIR_Pin */
   GPIO_InitStruct.Pin = Y_DIR_Pin;
