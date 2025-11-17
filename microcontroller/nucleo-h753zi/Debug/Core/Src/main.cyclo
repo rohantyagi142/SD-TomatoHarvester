@@ -1,0 +1,15 @@
+../Core/Src/main.c:139:6:delay_us	2
+../Core/Src/main.c:146:6:home_axis	3
+../Core/Src/main.c:180:5:main	2
+../Core/Src/main.c:234:6:SystemClock_Config	4
+../Core/Src/main.c:286:13:MX_TIM1_Init	4
+../Core/Src/main.c:333:13:MX_GPIO_Init	1
+../Core/Src/main.c:479:6:rxprocessing	3
+../Core/Src/main.c:493:6:FX	2
+../Core/Src/main.c:516:6:RX	2
+../Core/Src/main.c:539:6:FY	2
+../Core/Src/main.c:557:6:RY	2
+../Core/Src/main.c:572:6:FZ	2
+../Core/Src/main.c:590:6:RZ	2
+../Core/Src/main.c:605:6:ARM	2
+../Core/Src/main.c:625:6:Error_Handler	1

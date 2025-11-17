@@ -18,6 +18,7 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "usb_device.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -44,7 +45,8 @@ typedef struct AxisGPIO {
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-unsigned int home_state = 0;
+#define false 0
+#define true 1
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -57,6 +59,20 @@ unsigned int home_state = 0;
 TIM_HandleTypeDef htim1;
 
 /* USER CODE BEGIN PV */
+unsigned int home_state = 0;
+uint8_t closed = 0;
+extern uint8_t RxBuffer[];
+extern uint32_t RxLength;
+extern volatile uint8_t dataReceived;
+Command cmds[] = {
+	{"FX", FX},
+	{"RX", RX},
+	{"FY", FY},
+	{"RY", RY},
+	{"FZ", FZ},
+	{"RZ", RZ},
+	{"ARM", ARM},
+};
 const AxisGPIO xh_axis = {
 	XH_EN_Pin,
 	XH_EN_GPIO_Port,
@@ -187,18 +203,23 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_TIM1_Init();
+  MX_USB_DEVICE_Init();
   /* USER CODE BEGIN 2 */
   HAL_TIM_Base_Start(&htim1);
 
-  home_axis(xl_axis);
-  home_axis(y_axis);
-  home_axis(z_axis);
+  //home_axis(xl_axis);
+  //home_axis(y_axis);
+  //home_axis(z_axis);
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
+	  if(dataReceived){
+	  		 rxprocessing(RxBuffer, RxLength);
+	  		 dataReceived = false;
+	  	 }
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
@@ -228,9 +249,10 @@ void SystemClock_Config(void)
   /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI48|RCC_OSCILLATORTYPE_HSI;
   RCC_OscInitStruct.HSIState = RCC_HSI_DIV1;
   RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+  RCC_OscInitStruct.HSI48State = RCC_HSI48_ON;
   RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;
   if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
@@ -332,7 +354,7 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOC, Y_STEP_Pin|LIN_1_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
@@ -353,7 +375,7 @@ static void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOD, LIN_2_Pin|Y_DIR_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pins : Z_DIR_Pin XL_DIR_Pin */
   GPIO_InitStruct.Pin = Z_DIR_Pin|XL_DIR_Pin;
@@ -381,12 +403,12 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLDOWN;
   HAL_GPIO_Init(GPIOF, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : Y_STEP_Pin */
-  GPIO_InitStruct.Pin = Y_STEP_Pin;
+  /*Configure GPIO pins : Y_STEP_Pin LIN_1_Pin */
+  GPIO_InitStruct.Pin = Y_STEP_Pin|LIN_1_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(Y_STEP_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 
   /*Configure GPIO pin : XL_EN_Pin */
   GPIO_InitStruct.Pin = XL_EN_Pin;
@@ -438,12 +460,12 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(Y_EN_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : Y_DIR_Pin */
-  GPIO_InitStruct.Pin = Y_DIR_Pin;
+  /*Configure GPIO pins : LIN_2_Pin Y_DIR_Pin */
+  GPIO_InitStruct.Pin = LIN_2_Pin|Y_DIR_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(Y_DIR_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 
   /*AnalogSwitch Config */
   HAL_SYSCFG_AnalogSwitchConfig(SYSCFG_SWITCH_PA1, SYSCFG_SWITCH_PA1_CLOSE);
@@ -454,7 +476,146 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
+	RxBuffer[RxLength] = '\0';
 
+	char *cmd = strtok((char*)RxBuffer, " ");
+	char *args = strtok(NULL, "");
+
+	for(int i = 0; i < NUM_CMDS; i++){
+		if(strcmp(cmd, cmds[i].cmd) == 0){
+			cmds[i].function((uint8_t*)args);
+			return;
+		}
+	}
+}
+
+void FX(uint8_t *args){
+	//uint8_t message[] = "Got here\n";
+	uint16_t length = strlen((const char *) args);
+	CDC_Transmit_FS(args, length);
+	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_SET);
+	uint16_t i;
+	uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
+	for (i = 0; i < steps; i++){
+		HAL_GPIO_WritePin(XL_STEP_GPIO_Port, XL_STEP_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(XH_STEP_GPIO_Port, XH_STEP_Pin, GPIO_PIN_SET);
+		delay_us(300);
+		HAL_GPIO_WritePin(XL_STEP_GPIO_Port, XL_STEP_Pin, GPIO_PIN_RESET);
+		HAL_GPIO_WritePin(XH_STEP_GPIO_Port, XH_STEP_Pin, GPIO_PIN_RESET);
+		delay_us(300);
+	}
+	HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
+}
+
+void RX(uint8_t *args){
+	//uint8_t message[] = "Got here\n";
+		uint16_t length = strlen((const char *) args);
+		CDC_Transmit_FS(args, length);
+		//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
+		HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
+		HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_RESET);
+		uint16_t i;
+		uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
+		for (i = 0; i < steps; i++){
+			HAL_GPIO_WritePin(XL_STEP_GPIO_Port, XL_STEP_Pin, GPIO_PIN_SET);
+			HAL_GPIO_WritePin(XH_STEP_GPIO_Port, XH_STEP_Pin, GPIO_PIN_SET);
+			delay_us(300);
+			HAL_GPIO_WritePin(XL_STEP_GPIO_Port, XL_STEP_Pin, GPIO_PIN_RESET);
+			HAL_GPIO_WritePin(XH_STEP_GPIO_Port, XH_STEP_Pin, GPIO_PIN_RESET);
+			delay_us(300);
+		}
+		HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
+}
+
+void FY(uint8_t *args){
+	//uint8_t message[] = "Got here\n";
+	uint16_t length = strlen((const char *) args);
+	CDC_Transmit_FS(args, length);
+	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_SET);
+	uint16_t i;
+	uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
+	for (i = 0; i < steps; i++){
+		HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_SET);
+		delay_us(300);
+		HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_RESET);
+		delay_us(300);
+	}
+	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
+}
+
+void RY(uint8_t *args){
+	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
+	uint16_t i;
+	uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
+	for (i = 0; i < steps; i++){
+		HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_SET);
+		delay_us(300);
+		HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_RESET);
+		delay_us(300);
+	}
+	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
+}
+
+void FZ(uint8_t *args){
+	//uint8_t message[] = "Got here\n";
+	uint16_t length = strlen((const char *) args);
+	CDC_Transmit_FS(args, length);
+	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
+	uint16_t i;
+	uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
+	for (i = 0; i < steps; i++){
+		HAL_GPIO_WritePin(Z_STEP_GPIO_Port, Z_STEP_Pin, GPIO_PIN_SET);
+		delay_us(300);
+		HAL_GPIO_WritePin(Z_STEP_GPIO_Port, Z_STEP_Pin, GPIO_PIN_RESET);
+		delay_us(300);
+	}
+	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
+}
+
+void RZ(uint8_t *args){
+	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
+	uint16_t i;
+	uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
+	for (i = 0; i < steps; i++){
+		HAL_GPIO_WritePin(Z_STEP_GPIO_Port, Z_STEP_Pin, GPIO_PIN_SET);
+		delay_us(300);
+		HAL_GPIO_WritePin(Z_STEP_GPIO_Port, Z_STEP_Pin, GPIO_PIN_RESET);
+		delay_us(300);
+	}
+	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
+}
+
+void ARM(uint8_t *args){
+	//uint16_t length = strlen((const char *) args);
+	//CDC_Transmit_FS(args, length);
+	if (closed){
+		HAL_GPIO_WritePin(LIN_1_GPIO_Port, LIN_1_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(LIN_2_GPIO_Port, LIN_2_Pin, GPIO_PIN_RESET);
+		closed = false;
+	} else {
+		 HAL_GPIO_WritePin(LIN_1_GPIO_Port, LIN_1_Pin, GPIO_PIN_RESET);
+		 HAL_GPIO_WritePin(LIN_2_GPIO_Port, LIN_2_Pin, GPIO_PIN_SET);
+		 //HAL_Delay(10000);
+		 closed = true;
+	}
+}
 /* USER CODE END 4 */
 
 /**
