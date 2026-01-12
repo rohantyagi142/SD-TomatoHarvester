@@ -1,21 +1,21 @@
 /* USER CODE BEGIN Header */
 /**
-  ******************************************************************************
-  * @file           : main.h
-  * @brief          : Header for main.c file.
-  *                   This file contains the common defines of the application.
-  ******************************************************************************
-  * @attention
-  *
-  * Copyright (c) 2025 STMicroelectronics.
-  * All rights reserved.
-  *
-  * This software is licensed under terms that can be found in the LICENSE file
-  * in the root directory of this software component.
-  * If no LICENSE file comes with this software, it is provided AS-IS.
-  *
-  ******************************************************************************
-  */
+ ******************************************************************************
+ * @file           : main.h
+ * @brief          : Header for main.c file.
+ *                   This file contains the common defines of the application.
+ ******************************************************************************
+ * @attention
+ *
+ * Copyright (c) 2025 STMicroelectronics.
+ * All rights reserved.
+ *
+ * This software is licensed under terms that can be found in the LICENSE file
+ * in the root directory of this software component.
+ * If no LICENSE file comes with this software, it is provided AS-IS.
+ *
+ ******************************************************************************
+ */
 /* USER CODE END Header */
 
 /* Define to prevent recursive inclusion -------------------------------------*/
@@ -38,10 +38,15 @@ extern "C" {
 /* USER CODE BEGIN ET */
 typedef void (*CmdFunction)(uint8_t *args);
 
-typedef struct{
+typedef struct {
 	char *cmd;
 	CmdFunction function;
 } Command;
+
+typedef struct {
+	uint32_t steps;
+	uint8_t state;
+} Motor;
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/
@@ -59,7 +64,7 @@ void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
 void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength);
-extern uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len);
+extern uint8_t CDC_Transmit_FS(uint8_t *Buf, uint16_t Len);
 void FX(uint8_t *args);
 void RX(uint8_t *args);
 void FY(uint8_t *args);
@@ -117,6 +122,9 @@ void ARM(uint8_t *args);
 
 /* USER CODE BEGIN Private defines */
 #define NUM_CMDS 7
+#define MOTOR_IDLE 0
+#define MOTOR_NEG 1
+#define MOTOR_POS 2
 /* USER CODE END Private defines */
 
 #ifdef __cplusplus

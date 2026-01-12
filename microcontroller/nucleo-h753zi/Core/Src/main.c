@@ -57,6 +57,7 @@ typedef struct AxisGPIO {
 /* Private variables ---------------------------------------------------------*/
 
 TIM_HandleTypeDef htim1;
+TIM_HandleTypeDef htim2;
 
 /* USER CODE BEGIN PV */
 unsigned int home_state = 0;
@@ -73,6 +74,11 @@ Command cmds[] = {
 	{"RZ", RZ},
 	{"ARM", ARM},
 };
+
+volatile Motor x = {0, MOTOR_IDLE};
+volatile Motor y = {0, MOTOR_IDLE};
+volatile Motor z = {0, MOTOR_IDLE};
+
 const AxisGPIO xh_axis = {
 	XH_EN_Pin,
 	XH_EN_GPIO_Port,
@@ -130,6 +136,7 @@ const AxisGPIO z_axis = {
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_TIM1_Init(void);
+static void MX_TIM2_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -204,8 +211,10 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM1_Init();
   MX_USB_DEVICE_Init();
+  MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
   HAL_TIM_Base_Start(&htim1);
+  HAL_TIM_Base_Start_IT(&htim2);
 
   //home_axis(xl_axis);
   //home_axis(y_axis);
@@ -322,6 +331,51 @@ static void MX_TIM1_Init(void)
   /* USER CODE BEGIN TIM1_Init 2 */
 
   /* USER CODE END TIM1_Init 2 */
+
+}
+
+/**
+  * @brief TIM2 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_TIM2_Init(void)
+{
+
+  /* USER CODE BEGIN TIM2_Init 0 */
+
+  /* USER CODE END TIM2_Init 0 */
+
+  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
+  TIM_MasterConfigTypeDef sMasterConfig = {0};
+
+  /* USER CODE BEGIN TIM2_Init 1 */
+
+  /* USER CODE END TIM2_Init 1 */
+  htim2.Instance = TIM2;
+  htim2.Init.Prescaler = 63;
+  htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim2.Init.Period = 100;
+  htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
+  if (HAL_TIM_ConfigClockSource(&htim2, &sClockSourceConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
+  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+  if (HAL_TIMEx_MasterConfigSynchronization(&htim2, &sMasterConfig) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN TIM2_Init 2 */
+
+  /* USER CODE END TIM2_Init 2 */
 
 }
 
@@ -476,6 +530,51 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+    if(htim->Instance == TIM2)   // only respond to TIM2
+    {
+    	//HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
+    	if ((x.state == MOTOR_IDLE) && (y.state == MOTOR_IDLE) && (z.state == MOTOR_IDLE)){
+    		return;
+    	}
+
+    	if (x.state != MOTOR_IDLE){
+    		HAL_GPIO_TogglePin(XL_STEP_GPIO_Port, XL_STEP_Pin);
+    		HAL_GPIO_TogglePin(XH_STEP_GPIO_Port, XH_STEP_Pin);
+    		if(x.steps > 0){
+    			x.steps--;
+    		} else {
+    		    HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
+    		    HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
+    		    x.state = MOTOR_IDLE;
+    		}
+    	}
+
+    	if (y.state != MOTOR_IDLE){
+    		HAL_GPIO_TogglePin(Y_STEP_GPIO_Port, Y_STEP_Pin);
+    		if(y.steps > 0){
+    			y.steps--;
+    		} else {
+    		    HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
+    		    y.state = MOTOR_IDLE;
+    		}
+    	}
+
+    	if (z.state != MOTOR_IDLE){
+    		HAL_GPIO_TogglePin(Z_STEP_GPIO_Port, Z_STEP_Pin);
+
+    		if(z.steps > 0){
+    			z.steps--;
+    		} else {
+    			HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
+    			z.state = MOTOR_IDLE;
+    		}
+    	}
+    }
+}
+
 void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
 	RxBuffer[RxLength] = '\0';
 
@@ -492,114 +591,92 @@ void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
 
 void FX(uint8_t *args){
 	//uint8_t message[] = "Got here\n";
-	uint16_t length = strlen((const char *) args);
-	CDC_Transmit_FS(args, length);
+	//uint16_t length = strlen((const char *) args);
+	//CDC_Transmit_FS(args, length);
 	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
-	HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_SET);
-	uint16_t i;
-	uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
-	for (i = 0; i < steps; i++){
-		HAL_GPIO_WritePin(XL_STEP_GPIO_Port, XL_STEP_Pin, GPIO_PIN_SET);
-		HAL_GPIO_WritePin(XH_STEP_GPIO_Port, XH_STEP_Pin, GPIO_PIN_SET);
-		delay_us(300);
-		HAL_GPIO_WritePin(XL_STEP_GPIO_Port, XL_STEP_Pin, GPIO_PIN_RESET);
-		HAL_GPIO_WritePin(XH_STEP_GPIO_Port, XH_STEP_Pin, GPIO_PIN_RESET);
-		delay_us(300);
+	if (x.state != MOTOR_IDLE){
+		x.state = MOTOR_IDLE;
 	}
-	HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
-	HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_RESET);
+	x.steps = atoi((const char *) args);		//turns argument from string to decimal
+	x.steps *= 2;								//double because turning on and off is one step
+	x.state = MOTOR_POS;
 }
 
 void RX(uint8_t *args){
 	//uint8_t message[] = "Got here\n";
-		uint16_t length = strlen((const char *) args);
-		CDC_Transmit_FS(args, length);
+		//uint16_t length = strlen((const char *) args);
+		//CDC_Transmit_FS(args, length);
 		//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
-		HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
-		HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
-		HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_SET);
-		HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_RESET);
-		uint16_t i;
-		uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
-		for (i = 0; i < steps; i++){
-			HAL_GPIO_WritePin(XL_STEP_GPIO_Port, XL_STEP_Pin, GPIO_PIN_SET);
-			HAL_GPIO_WritePin(XH_STEP_GPIO_Port, XH_STEP_Pin, GPIO_PIN_SET);
-			delay_us(300);
-			HAL_GPIO_WritePin(XL_STEP_GPIO_Port, XL_STEP_Pin, GPIO_PIN_RESET);
-			HAL_GPIO_WritePin(XH_STEP_GPIO_Port, XH_STEP_Pin, GPIO_PIN_RESET);
-			delay_us(300);
-		}
-		HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
-		HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
+	if (x.state != MOTOR_IDLE){
+		x.state = MOTOR_IDLE;
+	}
+	HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_SET);
+	x.steps = atoi((const char *) args);		//turns argument from string to decimal
+	x.steps *= 2;								//double because turning on and off is one step
+	x.state = MOTOR_NEG;
 }
 
 void FY(uint8_t *args){
 	//uint8_t message[] = "Got here\n";
-	uint16_t length = strlen((const char *) args);
-	CDC_Transmit_FS(args, length);
-	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
-	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_SET);
-	uint16_t i;
-	uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
-	for (i = 0; i < steps; i++){
-		HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_SET);
-		delay_us(300);
-		HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_RESET);
-		delay_us(300);
+	//uint16_t length = strlen((const char *) args);
+	//CDC_Transmit_FS(args, length);
+	HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
+
+	if (y.state != MOTOR_IDLE){
+		y.state = MOTOR_IDLE;
 	}
-	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
+	y.steps = atoi((const char *) args);		//turns argument from string to decimal
+	y.steps *= 2;								//double because turning on and off is one step
+	y.state = MOTOR_POS;
 }
 
 void RY(uint8_t *args){
-	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
-	uint16_t i;
-	uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
-	for (i = 0; i < steps; i++){
-		HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_SET);
-		delay_us(300);
-		HAL_GPIO_WritePin(Y_STEP_GPIO_Port, Y_STEP_Pin, GPIO_PIN_RESET);
-		delay_us(300);
+	HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
+	if (y.state != MOTOR_IDLE){
+			y.state = MOTOR_IDLE;
 	}
-	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_SET);
+	y.steps = atoi((const char *) args);		//turns argument from string to decimal
+	y.steps *= 2;								//double because turning on and off is one step
+	y.state = MOTOR_NEG;
 }
 
 void FZ(uint8_t *args){
 	//uint8_t message[] = "Got here\n";
-	uint16_t length = strlen((const char *) args);
-	CDC_Transmit_FS(args, length);
+	//uint16_t length = strlen((const char *) args);
+	//CDC_Transmit_FS(args, length);
 	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
-	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
-	uint16_t i;
-	uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
-	for (i = 0; i < steps; i++){
-		HAL_GPIO_WritePin(Z_STEP_GPIO_Port, Z_STEP_Pin, GPIO_PIN_SET);
-		delay_us(300);
-		HAL_GPIO_WritePin(Z_STEP_GPIO_Port, Z_STEP_Pin, GPIO_PIN_RESET);
-		delay_us(300);
+
+	if (z.state != MOTOR_IDLE){
+		z.state = MOTOR_IDLE;
 	}
-	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
+	z.steps = atoi((const char *) args);		//turns argument from string to decimal
+	z.steps *= 2;								//double because turning on and off is one step
+	z.state = MOTOR_POS;
 }
 
 void RZ(uint8_t *args){
 	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
-	uint16_t i;
-	uint16_t steps = atoi((const char *) args);		//turns argument from string to decimal
-	for (i = 0; i < steps; i++){
-		HAL_GPIO_WritePin(Z_STEP_GPIO_Port, Z_STEP_Pin, GPIO_PIN_SET);
-		delay_us(300);
-		HAL_GPIO_WritePin(Z_STEP_GPIO_Port, Z_STEP_Pin, GPIO_PIN_RESET);
-		delay_us(300);
+	if (z.state != MOTOR_IDLE){
+		z.state = MOTOR_IDLE;
 	}
-	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
+	z.steps = atoi((const char *) args);		//turns argument from string to decimal
+	z.steps *= 2;								//double because turning on and off is one step
+	z.state = MOTOR_NEG;
 }
 
 void ARM(uint8_t *args){
