@@ -134,7 +134,8 @@ const AxisGPIO z_axis = {
 	81500
 };
 
-unsigned int coors[3] = {19250,52500,40750};
+unsigned int curr_cords[3] = {19250,52500,40750};
+unsigned int cords[3] = {0,0,0};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -221,9 +222,9 @@ int main(void)
   HAL_TIM_Base_Start(&htim1);
   HAL_TIM_Base_Start_IT(&htim2);
 
-  home_axis(xh_axis);
-  home_axis(y_axis);
-  home_axis(z_axis);
+  //home_axis(xh_axis);
+  //home_axis(y_axis);
+  //home_axis(z_axis);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -702,25 +703,18 @@ void ARM(uint8_t *args){
 void CO(uint8_t *args) {
 	int count = 0;
 
-	char buffer[256];
-	strncpy(buffer, (char*) args, sizeof(buffer)-1);
-	buffer[sizeof(buffer)-1] = '\0';
+	char *command = strtok((char *)args," ");
 
-	char *command = strtok(buffer," ");
-
-	if (command == NULL || strcmp(command, "CO") != 0) {
-		return;
+	while(command != NULL) {
+		cords[count++] = atoi(command);
+		command = strtok(NULL, " ");
 	}
+	HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
 
-	while((command == strtok(NULL, " ")) != NULL) {
-		if (count >= 3) { break; }
-		coors[count++] = atoi(command);
-	}
-	for (int i = 0; i < command; i++) {
-		HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
-	 }
-
-
+	/*uint8_t* message;
+	itoa(cords[1], (char *) message, 10);
+	uint16_t length = strlen((const char *) message);
+	CDC_Transmit_FS(message, length);*/
 }
 
 
