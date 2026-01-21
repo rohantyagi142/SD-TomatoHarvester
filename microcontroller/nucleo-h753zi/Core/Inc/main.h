@@ -72,6 +72,8 @@ void RY(uint8_t *args);
 void FZ(uint8_t *args);
 void RZ(uint8_t *args);
 void ARM(uint8_t *args);
+void CO(uint8_t *args);
+
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
@@ -121,7 +123,7 @@ void ARM(uint8_t *args);
 #define YLED_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
-#define NUM_CMDS 7
+#define NUM_CMDS 8
 #define MOTOR_IDLE 0
 #define MOTOR_NEG 1
 #define MOTOR_POS 2

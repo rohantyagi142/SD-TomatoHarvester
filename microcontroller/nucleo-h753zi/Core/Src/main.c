@@ -41,6 +41,8 @@ typedef struct AxisGPIO {
 
 	unsigned long int step_range;  // Range of motor in steps
 } AxisGPIO;
+
+
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -73,6 +75,7 @@ Command cmds[] = {
 	{"FZ", FZ},
 	{"RZ", RZ},
 	{"ARM", ARM},
+	{"CO", CO},
 };
 
 volatile Motor x = {0, MOTOR_IDLE};
@@ -87,9 +90,9 @@ const AxisGPIO xh_axis = {
 	GPIO_PIN_SET,
 	XH_STEP_Pin,
 	XH_STEP_GPIO_Port,
-	XH_LIMIT_Pin,
-	XH_LIMIT_GPIO_Port,
-	100000
+	XL_LIMIT_Pin,
+	XL_LIMIT_GPIO_Port,
+	38500
 };
 
 const AxisGPIO xl_axis = {
@@ -102,7 +105,7 @@ const AxisGPIO xl_axis = {
 	XL_STEP_GPIO_Port,
 	XL_LIMIT_Pin,
 	XL_LIMIT_GPIO_Port,
-	100000
+	38500
 };
 
 const AxisGPIO y_axis = {
@@ -110,12 +113,12 @@ const AxisGPIO y_axis = {
 	Y_EN_GPIO_Port,
 	Y_DIR_Pin,
 	Y_DIR_GPIO_Port,
-	GPIO_PIN_RESET,
+	GPIO_PIN_SET,
 	Y_STEP_Pin,
 	Y_STEP_GPIO_Port,
 	Y_LIMIT_Pin,
 	Y_LIMIT_GPIO_Port,
-	100000
+	105000
 };
 
 const AxisGPIO z_axis = {
@@ -128,8 +131,10 @@ const AxisGPIO z_axis = {
 	Z_STEP_GPIO_Port,
 	Z_LIMIT_Pin,
 	Z_LIMIT_GPIO_Port,
-	100000
+	81500
 };
+
+unsigned int coors[3] = {19250,52500,40750};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -168,7 +173,7 @@ void home_axis(AxisGPIO axis_gpio) {
 
 	// Move the axis to the middle of its range
 	HAL_GPIO_WritePin(axis_gpio.motor_dir_port, axis_gpio.motor_dir_pin, axis_gpio.extend_dir ? GPIO_PIN_SET : GPIO_PIN_RESET);
-	for(unsigned int i = 0; i < (axis_gpio.step_range >> 2); i++) {
+	for(unsigned int i = 0; i < (axis_gpio.step_range >> 1); i++) {
 		delay_us(150);
 		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_SET);
 		delay_us(150);
@@ -216,9 +221,9 @@ int main(void)
   HAL_TIM_Base_Start(&htim1);
   HAL_TIM_Base_Start_IT(&htim2);
 
-  //home_axis(xl_axis);
-  //home_axis(y_axis);
-  //home_axis(z_axis);
+  home_axis(xh_axis);
+  home_axis(y_axis);
+  home_axis(z_axis);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -255,7 +260,7 @@ void SystemClock_Config(void)
 
   while(!__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY)) {}
 
-  /** Initializes the RCC Oscillators according to the specified parameters
+  /** Initializes the RCC Oscillators acCOding to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
   RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI48|RCC_OSCILLATORTYPE_HSI;
@@ -693,6 +698,32 @@ void ARM(uint8_t *args){
 		 closed = true;
 	}
 }
+
+void CO(uint8_t *args) {
+	int count = 0;
+
+	char buffer[256];
+	strncpy(buffer, (char*) args, sizeof(buffer)-1);
+	buffer[sizeof(buffer)-1] = '\0';
+
+	char *command = strtok(buffer," ");
+
+	if (command == NULL || strcmp(command, "CO") != 0) {
+		return;
+	}
+
+	while((command == strtok(NULL, " ")) != NULL) {
+		if (count >= 3) { break; }
+		coors[count++] = atoi(command);
+	}
+	for (int i = 0; i < command; i++) {
+		HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
+	 }
+
+
+}
+
+
 /* USER CODE END 4 */
 
 /**
