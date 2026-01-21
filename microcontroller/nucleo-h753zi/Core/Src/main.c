@@ -222,9 +222,9 @@ int main(void)
   HAL_TIM_Base_Start(&htim1);
   HAL_TIM_Base_Start_IT(&htim2);
 
-  //home_axis(xh_axis);
-  //home_axis(y_axis);
-  //home_axis(z_axis);
+  home_axis(xh_axis);
+  home_axis(y_axis);
+  home_axis(z_axis);
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -550,7 +550,10 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     		HAL_GPIO_TogglePin(XL_STEP_GPIO_Port, XL_STEP_Pin);
     		HAL_GPIO_TogglePin(XH_STEP_GPIO_Port, XH_STEP_Pin);
     		if(x.steps > 0){
-    			x.steps--;
+    			--x.steps;
+    			if ((x.steps % 2) == 0){	//means one complete toggle completed
+    				curr_cords[0]--;
+    			}
     		} else {
     		    HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
     		    HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
@@ -561,9 +564,12 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     	if (y.state != MOTOR_IDLE){
     		HAL_GPIO_TogglePin(Y_STEP_GPIO_Port, Y_STEP_Pin);
     		if(y.steps > 0){
-    			y.steps--;
+    			--y.steps;
+    			if ((y.steps % 2) == 0){	//means one complete toggle completed
+    				curr_cords[1]--;
+    			}
     		} else {
-    		    HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
+    		    //HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
     		    y.state = MOTOR_IDLE;
     		}
     	}
@@ -572,7 +578,10 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     		HAL_GPIO_TogglePin(Z_STEP_GPIO_Port, Z_STEP_Pin);
 
     		if(z.steps > 0){
-    			z.steps--;
+    			--z.steps;
+    			if ((z.steps % 2) == 0){	//means one complete toggle completed
+    				curr_cords[2]--;
+    			}
     		} else {
     			HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
     			z.state = MOTOR_IDLE;
@@ -667,7 +676,7 @@ void FZ(uint8_t *args){
 		z.state = MOTOR_IDLE;
 	}
 	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
 	z.steps = atoi((const char *) args);		//turns argument from string to decimal
 	z.steps *= 2;								//double because turning on and off is one step
 	z.state = MOTOR_POS;
@@ -679,7 +688,7 @@ void RZ(uint8_t *args){
 		z.state = MOTOR_IDLE;
 	}
 	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
 	z.steps = atoi((const char *) args);		//turns argument from string to decimal
 	z.steps *= 2;								//double because turning on and off is one step
 	z.state = MOTOR_NEG;
@@ -702,6 +711,9 @@ void ARM(uint8_t *args){
 
 void CO(uint8_t *args) {
 	int count = 0;
+	int i;
+	char args2[5];
+	args2[4] = '\n';
 
 	char *command = strtok((char *)args," ");
 
@@ -710,6 +722,39 @@ void CO(uint8_t *args) {
 		command = strtok(NULL, " ");
 	}
 	HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
+
+	for (i = 0; i < 3; i++){
+		if (cords[i] == curr_cords[i]){
+			continue;
+		} else if (cords[i] < curr_cords[i]){	//towards limit switch direction (F_)
+			itoa((curr_cords[i] - cords[i]), (char *) args2, 10);
+			if (i == 0){						//x
+				FX((uint8_t *) args2);
+			} else if (i == 1){					//y
+				FY((uint8_t *) args2);
+			} else if (i == 2){					//z
+				FZ((uint8_t *) args2);
+			}
+		} else {								//away from limit switch (R_)
+			itoa((cords[i] - curr_cords[i]), (char *) args2, 10);
+			if (i == 0){						//x
+				if (cords[i] > xh_axis.step_range){
+					break;
+				}
+				RX((uint8_t *) args2);
+			} else if (i == 1){					//y
+				if (cords[i] > y_axis.step_range){
+					break;
+				}
+				RY((uint8_t *) args2);
+			} else if (i == 2){					//z
+				if (cords[i] > z_axis.step_range){
+					break;
+				}
+				RZ((uint8_t *) args2);
+			}
+		}
+	}
 
 	/*uint8_t* message;
 	itoa(cords[1], (char *) message, 10);
