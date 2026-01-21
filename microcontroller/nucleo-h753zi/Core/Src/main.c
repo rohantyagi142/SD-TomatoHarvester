@@ -552,7 +552,11 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     		if(x.steps > 0){
     			--x.steps;
     			if ((x.steps % 2) == 0){	//means one complete toggle completed
-    				curr_cords[0]--;
+    				if (x.state == MOTOR_POS){
+    					curr_cords[0]--;
+    				} else {
+    					curr_cords[0]++;
+    				}
     			}
     		} else {
     		    HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
@@ -566,7 +570,11 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     		if(y.steps > 0){
     			--y.steps;
     			if ((y.steps % 2) == 0){	//means one complete toggle completed
-    				curr_cords[1]--;
+    				if (y.state == MOTOR_POS){
+    					curr_cords[1]--;
+    				} else {
+    					curr_cords[1]++;
+    				}
     			}
     		} else {
     		    //HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
@@ -580,7 +588,11 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     		if(z.steps > 0){
     			--z.steps;
     			if ((z.steps % 2) == 0){	//means one complete toggle completed
-    				curr_cords[2]--;
+    				if (z.state == MOTOR_POS){
+    					curr_cords[2]--;
+    				} else {
+    					curr_cords[2]++;
+    				}
     			}
     		} else {
     			HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
