@@ -261,7 +261,7 @@ void SystemClock_Config(void)
 
   while(!__HAL_PWR_GET_FLAG(PWR_FLAG_VOSRDY)) {}
 
-  /** Initializes the RCC Oscillators acCOding to the specified parameters
+  /** Initializes the RCC Oscillators according to the specified parameters
   * in the RCC_OscInitTypeDef structure.
   */
   RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI48|RCC_OSCILLATORTYPE_HSI;
@@ -312,9 +312,9 @@ static void MX_TIM1_Init(void)
 
   /* USER CODE END TIM1_Init 1 */
   htim1.Instance = TIM1;
-  htim1.Init.Prescaler = 10;
+  htim1.Init.Prescaler = 64;
   htim1.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim1.Init.Period = 65535;
+  htim1.Init.Period = 60;
   htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim1.Init.RepetitionCounter = 0;
   htim1.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
@@ -361,7 +361,7 @@ static void MX_TIM2_Init(void)
   htim2.Instance = TIM2;
   htim2.Init.Prescaler = 63;
   htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 100;
+  htim2.Init.Period = 60;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
@@ -728,33 +728,46 @@ void CO(uint8_t *args) {
 			continue;
 		} else if (cords[i] < curr_cords[i]){	//towards limit switch direction (F_)
 			itoa((curr_cords[i] - cords[i]), (char *) args2, 10);
-			if (i == 0){						//x
+			switch (i) {
+			case 0: {	//x
 				FX((uint8_t *) args2);
-			} else if (i == 1){					//y
-				FY((uint8_t *) args2);
-			} else if (i == 2){					//z
-				FZ((uint8_t *) args2);
+				break;
 			}
+			case 1: {					//y
+				FY((uint8_t *) args2);
+				break;
+			} case 2: {				//z
+				FZ((uint8_t *) args2);
+				break;
+			}
+		}
 		} else {								//away from limit switch (R_)
 			itoa((cords[i] - curr_cords[i]), (char *) args2, 10);
-			if (i == 0){						//x
+			switch(i) {
+			case 0: { //x
 				if (cords[i] > xh_axis.step_range){
 					break;
 				}
 				RX((uint8_t *) args2);
-			} else if (i == 1){					//y
+				break;
+			}
+			 case 1: {					//y
 				if (cords[i] > y_axis.step_range){
 					break;
 				}
 				RY((uint8_t *) args2);
-			} else if (i == 2){					//z
+				break;
+			} case 2:{					//z
 				if (cords[i] > z_axis.step_range){
 					break;
 				}
 				RZ((uint8_t *) args2);
+				break;
 			}
 		}
+		}
 	}
+
 
 	/*uint8_t* message;
 	itoa(cords[1], (char *) message, 10);
