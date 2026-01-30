@@ -134,8 +134,8 @@ const AxisGPIO z_axis = {
 	81500
 };
 
-unsigned int curr_cords[3] = {19250,52500,40750};
-unsigned int cords[3] = {0,0,0};
+volatile unsigned int curr_cords[3] = {19250,52500,40750};
+volatile unsigned int cords[3] = {0,0,0};
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -724,8 +724,7 @@ void ARM(uint8_t *args){
 void CO(uint8_t *args) {
 	int count = 0;
 	int i;
-	char args2[5];
-	args2[4] = '\n';
+	char args2[12];
 
 	char *command = strtok((char *)args," ");
 
@@ -733,6 +732,11 @@ void CO(uint8_t *args) {
 		cords[count++] = atoi(command);
 		command = strtok(NULL, " ");
 	}
+	char message[12];
+		itoa(cords[2], (char *) message, 10);
+		uint16_t length = strlen((const char *) message);
+		CDC_Transmit_FS((unsigned char *)message, length);
+
 	HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
 
 	for (i = 0; i < 3; i++){

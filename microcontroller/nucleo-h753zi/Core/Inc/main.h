@@ -43,9 +43,9 @@ typedef struct {
 	CmdFunction function;
 } Command;
 
-typedef struct {
-	uint32_t steps;
-	uint8_t state;
+volatile typedef struct {
+	volatile uint32_t steps;
+	volatile uint8_t state;
 } Motor;
 /* USER CODE END ET */
 
