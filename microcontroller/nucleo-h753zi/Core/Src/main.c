@@ -50,9 +50,9 @@ typedef struct AxisGPIO {
 /* USER CODE BEGIN PD */
 #define false 0
 #define true 1
-#define MAX_SPEED_ARR 80    // Moderate top speed
+#define MAX_SPEED_ARR 70    // Moderate top speed
 #define MIN_SPEED_ARR 600   // Safe starting speed
-#define RAMP_WINDOW   1500  // 750 steps of acceleration
+#define RAMP_WINDOW   750  // 750 steps of acceleration
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -139,7 +139,7 @@ const AxisGPIO z_axis = {
 	81500
 };
 
-unsigned int curr_cords[3] = {19250,52500,40750};
+unsigned int curr_cords[3] = {19250,52500,40750}; // 38500, 105000, 81500
 unsigned int cords[3] = {0,0,0}; //x, y, z
 /* USER CODE END PV */
 
