@@ -43,12 +43,16 @@ typedef struct AxisGPIO {
 } AxisGPIO;
 
 
+
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 #define false 0
 #define true 1
+#define MAX_SPEED_ARR 80    // Moderate top speed
+#define MIN_SPEED_ARR 600   // Safe starting speed
+#define RAMP_WINDOW   1500  // 750 steps of acceleration
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -76,6 +80,7 @@ Command cmds[] = {
 	{"RZ", RZ},
 	{"ARM", ARM},
 	{"CO", CO},
+	{"CA", CA}
 };
 
 volatile Motor x = {0, MOTOR_IDLE};
@@ -135,7 +140,7 @@ const AxisGPIO z_axis = {
 };
 
 unsigned int curr_cords[3] = {19250,52500,40750};
-unsigned int cords[3] = {0,0,0};
+unsigned int cords[3] = {0,0,0}; //x, y, z
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -314,7 +319,7 @@ static void MX_TIM1_Init(void)
   htim1.Instance = TIM1;
   htim1.Init.Prescaler = 64;
   htim1.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim1.Init.Period = 60;
+  htim1.Init.Period = 70;
   htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim1.Init.RepetitionCounter = 0;
   htim1.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
@@ -361,7 +366,7 @@ static void MX_TIM2_Init(void)
   htim2.Instance = TIM2;
   htim2.Init.Prescaler = 63;
   htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 60;
+  htim2.Init.Period = 70;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
@@ -539,57 +544,64 @@ static void MX_GPIO_Init(void)
 
 void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
-    if(htim->Instance == TIM2)   // only respond to TIM2
+    if(htim->Instance == TIM2)
     {
-    	//HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
-    	if ((x.state == MOTOR_IDLE) && (y.state == MOTOR_IDLE) && (z.state == MOTOR_IDLE)){
-    		return;
-    	}
+        if (x.state == MOTOR_IDLE && y.state == MOTOR_IDLE && z.state == MOTOR_IDLE) return;
 
-    	if (x.state != MOTOR_IDLE){
-    		HAL_GPIO_TogglePin(XL_STEP_GPIO_Port, XL_STEP_Pin);
-    		HAL_GPIO_TogglePin(XH_STEP_GPIO_Port, XH_STEP_Pin);
-    		if(x.steps > 0){
-    			--x.steps;
-    			if ((x.steps % 2) == 0){	//means one complete toggle completed
-    				curr_cords[0]--;
-    			}
-    		} else {
-    		    HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
-    		    HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
-    		    x.state = MOTOR_IDLE;
-    		}
-    	}
+        // --- 1. SPEED RAMPING MATH ---
+        uint32_t rem = 0, tot = 0, win = 0;
+        // Identify lead motor for system speed
+        if (x.state != MOTOR_IDLE) { rem = x.steps; tot = x.total_steps; win = x.active_window; }
+        if (y.state != MOTOR_IDLE && y.steps > rem) { rem = y.steps; tot = y.total_steps; win = y.active_window; }
+        if (z.state != MOTOR_IDLE && z.steps > rem) { rem = z.steps; tot = z.total_steps; win = z.active_window; }
 
-    	if (y.state != MOTOR_IDLE){
-    		HAL_GPIO_TogglePin(Y_STEP_GPIO_Port, Y_STEP_Pin);
-    		if(y.steps > 0){
-    			--y.steps;
-    			if ((y.steps % 2) == 0){	//means one complete toggle completed
-    				curr_cords[1]--;
-    			}
-    		} else {
-    		    //HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
-    		    y.state = MOTOR_IDLE;
-    		}
-    	}
+        uint32_t taken = tot - rem;
+        uint32_t current_arr = MAX_SPEED_ARR;
 
-    	if (z.state != MOTOR_IDLE){
-    		HAL_GPIO_TogglePin(Z_STEP_GPIO_Port, Z_STEP_Pin);
+        if (win > 0) {
+            if (taken < win) // Accelerate
+                current_arr = MIN_SPEED_ARR - ((MIN_SPEED_ARR - MAX_SPEED_ARR) * taken / win);
+            else if (rem < win) // Decelerate
+                current_arr = MAX_SPEED_ARR + ((MIN_SPEED_ARR - MAX_SPEED_ARR) * (win - rem) / win);
+        }
+        __HAL_TIM_SET_AUTORELOAD(&htim2, current_arr);
 
-    		if(z.steps > 0){
-    			--z.steps;
-    			if ((z.steps % 2) == 0){	//means one complete toggle completed
-    				curr_cords[2]--;
-    			}
-    		} else {
-    			HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
-    			z.state = MOTOR_IDLE;
-    		}
-    	}
+        // --- 2. X AXIS (XL & XH) ---
+        if (x.state != MOTOR_IDLE) {
+            HAL_GPIO_TogglePin(XL_STEP_GPIO_Port, XL_STEP_Pin);
+            HAL_GPIO_TogglePin(XH_STEP_GPIO_Port, XH_STEP_Pin);
+            if(x.steps-- > 0) {
+                if ((x.steps % 2) == 0) curr_cords[0] += (x.state == MOTOR_POS) ? -1 : 1;
+            } else {
+                HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
+                HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
+                x.state = MOTOR_IDLE;
+            }
+        }
+
+        // --- 3. Y AXIS ---
+        if (y.state != MOTOR_IDLE) {
+            HAL_GPIO_TogglePin(Y_STEP_GPIO_Port, Y_STEP_Pin);
+            if(y.steps-- > 0) {
+                if ((y.steps % 2) == 0) curr_cords[1] += (y.state == MOTOR_POS) ? -1 : 1;
+            } else {
+                // HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET); // Optional: keep enabled for holding torque
+                y.state = MOTOR_IDLE;
+            }
+        }
+
+        // --- 4. Z AXIS ---
+        if (z.state != MOTOR_IDLE) {
+            HAL_GPIO_TogglePin(Z_STEP_GPIO_Port, Z_STEP_Pin);
+            if(z.steps-- > 0) {
+                if ((z.steps % 2) == 0) curr_cords[2] += (z.state == MOTOR_POS) ? -1 : 1;
+            } else {
+                HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
+                z.state = MOTOR_IDLE;
+            }
+        }
     }
 }
-
 void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
 	RxBuffer[RxLength] = '\0';
 
@@ -605,93 +617,76 @@ void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
 }
 
 void FX(uint8_t *args){
-	//uint8_t message[] = "Got here\n";
-	//uint16_t length = strlen((const char *) args);
-	//CDC_Transmit_FS(args, length);
-	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
-	if (x.state != MOTOR_IDLE){
-		x.state = MOTOR_IDLE;
-	}
-	HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_SET);
-	HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_RESET);
-	x.steps = atoi((const char *) args);		//turns argument from string to decimal
-	x.steps *= 2;								//double because turning on and off is one step
-	x.state = MOTOR_POS;
+    if (x.state != MOTOR_IDLE) x.state = MOTOR_IDLE;
+
+    // Enable and Direction
+    HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_RESET);
+
+    // Initialize Ramp Math
+    uint32_t s = atoi((const char *) args) * 2;
+    x.steps = s;
+    x.total_steps = s;
+    x.active_window = (s / 2 < RAMP_WINDOW) ? (s / 2) : RAMP_WINDOW; // Triangular if short
+    x.state = MOTOR_POS;
 }
 
 void RX(uint8_t *args){
-	//uint8_t message[] = "Got here\n";
-		//uint16_t length = strlen((const char *) args);
-		//CDC_Transmit_FS(args, length);
-		//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
-	if (x.state != MOTOR_IDLE){
-		x.state = MOTOR_IDLE;
-	}
-	HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_SET);
-	x.steps = atoi((const char *) args);		//turns argument from string to decimal
-	x.steps *= 2;								//double because turning on and off is one step
-	x.state = MOTOR_NEG;
+    if (x.state != MOTOR_IDLE) x.state = MOTOR_IDLE;
+
+    HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_SET);
+
+    uint32_t s = atoi((const char *) args) * 2;
+    x.steps = s;
+    x.total_steps = s;
+    x.active_window = (s / 2 < RAMP_WINDOW) ? (s / 2) : RAMP_WINDOW;
+    x.state = MOTOR_NEG;
 }
 
-void FY(uint8_t *args){
-	//uint8_t message[] = "Got here\n";
-	//uint16_t length = strlen((const char *) args);
-	//CDC_Transmit_FS(args, length);
-	HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
-
-	if (y.state != MOTOR_IDLE){
-		y.state = MOTOR_IDLE;
-	}
-	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
-	y.steps = atoi((const char *) args);		//turns argument from string to decimal
-	y.steps *= 2;								//double because turning on and off is one step
-	y.state = MOTOR_POS;
+void FY(uint8_t *args) {
+    if (y.state != MOTOR_IDLE) y.state = MOTOR_IDLE;
+    HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
+    y.steps = atoi((const char *) args) * 2;
+    y.total_steps = y.steps;
+    y.active_window = (y.steps / 2 < RAMP_WINDOW) ? (y.steps / 2) : RAMP_WINDOW;
+    y.state = MOTOR_POS;
 }
 
-void RY(uint8_t *args){
-	HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
-	if (y.state != MOTOR_IDLE){
-			y.state = MOTOR_IDLE;
-	}
-	HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_SET);
-	y.steps = atoi((const char *) args);		//turns argument from string to decimal
-	y.steps *= 2;								//double because turning on and off is one step
-	y.state = MOTOR_NEG;
+
+void RY(uint8_t *args) {
+    if (y.state != MOTOR_IDLE) y.state = MOTOR_IDLE;
+    HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_SET);
+    y.steps = atoi((const char *) args) * 2;
+    y.total_steps = y.steps;
+    y.active_window = (y.steps / 2 < RAMP_WINDOW) ? (y.steps / 2) : RAMP_WINDOW;
+    y.state = MOTOR_NEG;
 }
 
-void FZ(uint8_t *args){
-	//uint8_t message[] = "Got here\n";
-	//uint16_t length = strlen((const char *) args);
-	//CDC_Transmit_FS(args, length);
-	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_SET);
-
-	if (z.state != MOTOR_IDLE){
-		z.state = MOTOR_IDLE;
-	}
-	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
-	z.steps = atoi((const char *) args);		//turns argument from string to decimal
-	z.steps *= 2;								//double because turning on and off is one step
-	z.state = MOTOR_POS;
+void FZ(uint8_t *args) {
+    if (z.state != MOTOR_IDLE) z.state = MOTOR_IDLE;
+    HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
+    z.steps = atoi((const char *) args) * 2;
+    z.total_steps = z.steps;
+    z.active_window = (z.steps / 2 < RAMP_WINDOW) ? (z.steps / 2) : RAMP_WINDOW;
+    z.state = MOTOR_POS;
 }
 
-void RZ(uint8_t *args){
-	//HAL_GPIO_WritePin(GPIOD, LD5_Pin, GPIO_PIN_RESET);
-	if (z.state != MOTOR_IDLE){
-		z.state = MOTOR_IDLE;
-	}
-	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
-	z.steps = atoi((const char *) args);		//turns argument from string to decimal
-	z.steps *= 2;								//double because turning on and off is one step
-	z.state = MOTOR_NEG;
+void RZ(uint8_t *args) {
+    if (z.state != MOTOR_IDLE) z.state = MOTOR_IDLE;
+    HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
+    z.steps = atoi((const char *) args) * 2;
+    z.total_steps = z.steps;
+    z.active_window = (z.steps / 2 < RAMP_WINDOW) ? (z.steps / 2) : RAMP_WINDOW;
+    z.state = MOTOR_NEG;
 }
 
 void ARM(uint8_t *args){
@@ -710,71 +705,78 @@ void ARM(uint8_t *args){
 }
 
 void CO(uint8_t *args) {
-	int count = 0;
-	int i;
-	char args2[5];
-	args2[4] = '\n';
+    // 1. Parse arguments (Assumes format: "X Y Z")
+    int32_t targets[3];
+    char *token = strtok((char *)args, " ");
+    for(int i = 0; i < 3 && token != NULL; i++) {
+        targets[i] = atoi(token);
+        token = strtok(NULL, " ");
+    }
 
-	char *command = strtok((char *)args," ");
+    // 2. Prepare each axis
+    volatile Motor *motors[3] = {&x, &y, &z};
 
-	while(command != NULL) {
-		cords[count++] = atoi(command);
-		command = strtok(NULL, " ");
-	}
-	HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
+    for (int i = 0; i < 3; i++) {
+        // Stop current move
+        motors[i]->state = MOTOR_IDLE;
 
-	for (i = 0; i < 3; i++){
-		if (cords[i] == curr_cords[i]){
-			continue;
-		} else if (cords[i] < curr_cords[i]){	//towards limit switch direction (F_)
-			itoa((curr_cords[i] - cords[i]), (char *) args2, 10);
-			switch (i) {
-			case 0: {	//x
-				FX((uint8_t *) args2);
-				break;
-			}
-			case 1: {					//y
-				FY((uint8_t *) args2);
-				break;
-			} case 2: {				//z
-				FZ((uint8_t *) args2);
-				break;
-			}
-		}
-		} else {								//away from limit switch (R_)
-			itoa((cords[i] - curr_cords[i]), (char *) args2, 10);
-			switch(i) {
-			case 0: { //x
-				if (cords[i] > xh_axis.step_range){
-					break;
-				}
-				RX((uint8_t *) args2);
-				break;
-			}
-			 case 1: {					//y
-				if (cords[i] > y_axis.step_range){
-					break;
-				}
-				RY((uint8_t *) args2);
-				break;
-			} case 2:{					//z
-				if (cords[i] > z_axis.step_range){
-					break;
-				}
-				RZ((uint8_t *) args2);
-				break;
-			}
-		}
-		}
-	}
+        int32_t diff = targets[i] - curr_cords[i];
+        if (diff == 0) continue; // No movement needed for this axis
 
+        // Determine Direction and set GPIO
+        // Note: Using your logic where POS = -1 to coordinates and NEG = +1
+        if (diff < 0) { // Moving toward "Forward" (decreasing coord)
+            motors[i]->state = MOTOR_POS;
+            if (i == 0) { // X
+                HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_SET);
+                HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_RESET);
+            } else if (i == 1) { // Y
+                HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
+            } else if (i == 2) { // Z
+                HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
+            }
+        } else { // Moving toward "Reverse" (increasing coord)
+            motors[i]->state = MOTOR_NEG;
+            if (i == 0) { // X
+                HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_RESET);
+                HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_SET);
+            } else if (i == 1) { // Y
+                HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_SET);
+            } else if (i == 2) { // Z
+                HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
+            }
+        }
 
+        // Enable Motor
+        if (i == 0) {
+            HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
+            HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
+        } else if (i == 1) {
+            HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
+        } else if (i == 2) {
+            HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
+        }
+
+        // Set Ramping Variables
+        uint32_t dist = (diff < 0) ? -diff : diff;
+        motors[i]->steps = dist * 2;
+        motors[i]->total_steps = dist * 2;
+        motors[i]->active_window = (motors[i]->steps / 2 < RAMP_WINDOW) ? (motors[i]->steps / 2) : RAMP_WINDOW;
+    }
+}
+void CA(uint8_t *args) {
 	/*uint8_t* message;
 	itoa(cords[1], (char *) message, 10);
 	uint16_t length = strlen((const char *) message);
 	CDC_Transmit_FS(message, length);*/
-}
+	HAL_GPIO_WritePin(xh_axis.motor_en_port, xh_axis.motor_en_pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(xh_axis.motor_dir_port, xh_axis.motor_dir_pin, xh_axis.extend_dir ? GPIO_PIN_RESET : GPIO_PIN_SET);
+	curr_cords[0] = 0;
+	FX((uint8_t *) 38500);
 
+
+
+}
 
 /* USER CODE END 4 */
 

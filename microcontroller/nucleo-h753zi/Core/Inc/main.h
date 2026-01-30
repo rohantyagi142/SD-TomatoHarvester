@@ -43,10 +43,21 @@ typedef struct {
 	CmdFunction function;
 } Command;
 
+/* USER CODE BEGIN ET */
+/* USER CODE BEGIN ET */
+typedef enum {
+    MOTOR_IDLE = 0,
+    MOTOR_POS,
+    MOTOR_NEG
+} MotorState;
+
 typedef struct {
-	uint32_t steps;
-	uint8_t state;
+    uint32_t steps;         // Toggles remaining
+    uint32_t total_steps;   // The original toggle count for the move
+    uint32_t active_window; // The calculated ramp distance for this specific move
+    MotorState state;
 } Motor;
+/* USER CODE END ET */
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/
@@ -73,6 +84,7 @@ void FZ(uint8_t *args);
 void RZ(uint8_t *args);
 void ARM(uint8_t *args);
 void CO(uint8_t *args);
+void CA(uint8_t *args);
 
 /* USER CODE END EFP */
 
@@ -123,10 +135,8 @@ void CO(uint8_t *args);
 #define YLED_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
-#define NUM_CMDS 8
-#define MOTOR_IDLE 0
-#define MOTOR_NEG 1
-#define MOTOR_POS 2
+#define NUM_CMDS 9
+
 /* USER CODE END Private defines */
 
 #ifdef __cplusplus
