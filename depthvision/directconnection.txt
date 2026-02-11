@@ -1,0 +1,91 @@
+Creating a Direct Connection on Ubuntu Linux 24.04
+
+
+//Install Dnsmasq
+
+-> sudo apt install dnsmasq
+
+//Edit dnsmasq.conf
+
+-> sudo vim /etc/dnsmasq.conf
+
+This edits the configuration file used by dnsmasq on startup. Some key lines I edited:
+
+Line 10: 
+port=0
+
+This turns of the DNS part of dnsmasq, making it act purely as a DHCP server. I haven't figured out a good way to enable the DNS part, which prevents this from being a way to tether another device to the internet.
+
+Line 116: 
+interface=enp59s0 
+
+(or whatever your ethernet interface is named) This ties the ethernet interface to dnsmasq, making it so that it only tries to act as a DHCP server over the ethernet interface
+
+Line 167:
+dhcp-range=192.168.10.50,192.168.10.150,12h
+
+(I used .10.50 -> .10.150 but it doesn't really matter) This is the range of addresses the DHCP server can assign to, 12h meaning the lease lasts for 12 hours.
+
+//Add a Network Connection
+
+-> sudo nmtui
+
+(Network Manager Terminal UI)
+
+Edit a connection -> <Add> -> Ethernet
+
+Add a profile name
+
+Device -> ethernet interface name (default name may be something like enp59s0)
+
+/IPv4 Configuration
+
+<Automatic> -> <Manual>
+
+Addresses -> 192.168.10.1 (This should be corresponding to whatever used for dhcp range in the .conf file)
+
+Check -> Never use this network for default route
+
+Automatically Connect doesn't matter but I leave it on for convenience sake
+
+From there, Restart dnsmasq.service using systemctl and it should start working. Check status to see if the server started up correctly
+
+
+//Useful Commands
+
+-> ip a
+Lists network interfaces, names
+
+-> sudo systemctl status 
+Good to quick check a service status, dnsmasq as an example. Another option is restart
+
+-> journalctl -f -u
+Live logs of a service, similar to the systemctl status but updates itself on screen
+
+//Potential Issues
+
+/Dnsmasq.service = Something already running on Port 53
+
+This shouldn't happen if you set the port to 0, but there are some ways to address this (hopefully I can figure out how to use this as a DNS server so this could be useful then)
+
+-> sudo ss -lp "sport = :domain"
+
+This will list what services are using what ports, systemd-resolvd should pop up here, if something else then good luck :)
+
+From what I understand, systemd-resolvd is not needed, and can be disabled without severe consequences (as far as I know), here's how:
+
+-> sudo systemctl stop systemd-resolved
+-> sudo systemctl disable systemd-resolved
+-> sudo systemctl mask systemd-resolved
+
+To re-enable this, here is how:
+
+-> sudo systemctl unmask systemd-resolved
+-> sudo systemctl enable systemd-resolved
+-> sudo systemctl start systemd-resolved
+
+You can also change the port dnsmasq is listening on by using:
+
+listen-address=127.0.0.1#PORT (5300 for ex)
+
+In the dnsmasq.conf file at line 121
