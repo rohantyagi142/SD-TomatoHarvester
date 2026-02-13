@@ -43,21 +43,29 @@ typedef struct {
 	CmdFunction function;
 } Command;
 
-/* USER CODE BEGIN ET */
-/* USER CODE BEGIN ET */
+
+
+/* USER CODE BEGIN PTD */
 typedef enum {
-    MOTOR_IDLE = 0,
+    MOTOR_IDLE,
     MOTOR_POS,
-    MOTOR_NEG
+    MOTOR_NEG,
+    MOTOR_HOMING
 } MotorState;
 
 typedef struct {
-    uint32_t steps;         // Toggles remaining
-    uint32_t total_steps;   // The original toggle count for the move
-    uint32_t active_window; // The calculated ramp distance for this specific move
+    uint32_t steps;
+    uint32_t total_steps;
+    uint32_t active_window;
     MotorState state;
+
+    // Homing support
+    GPIO_TypeDef* limit_port;
+    uint16_t      limit_pin;
+    GPIO_TypeDef* en_port;      // enable pin port (for Y, Z)
+    uint16_t      en_pin;       // enable pin (for Y, Z)
 } Motor;
-/* USER CODE END ET */
+/* USER CODE END PTD */
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/
