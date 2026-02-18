@@ -1,9 +1,10 @@
+from typing import Any
+import time
 import cv2
 import numpy as np
 from PIL import Image
 from inference import get_model
 import supervision as sv
-import time
 
 
 # Find All Available Cameras
@@ -72,9 +73,16 @@ if __name__ == "__main__":
     last_time: float = time.time()
     time_delta: float
 
+    # Create trackers
+    tracker: sv.ByteTrack = sv.ByteTrack(
+        track_activation_threshold=0.5,
+        lost_track_buffer=60,
+        minimum_consecutive_frames=30,
+    )
+
     # Create Annotators
-    box_annotator = sv.BoxAnnotator()
-    label_annotator = sv.LabelAnnotator()
+    box_annotator = sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)
+    label_annotator = sv.LabelAnnotator(color_lookup=sv.ColorLookup.INDEX)
 
     # Load Roboflow Model
     print("Getting model from roboflow")
@@ -95,33 +103,43 @@ if __name__ == "__main__":
             break
 
         # BGR → RGB
-        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        image = Image.fromarray(rgb_frame)
+        rgb_frame: cv2.typing.MatLike = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        image: Image.Image = Image.fromarray(rgb_frame)
 
         # Crop to square retaining original height, then downscale to 512x512
-        w, h = image.size
-        if w > h:
-            left = (w - h) // 2
-            image = image.crop((left, 0, left + h, h))
+        width: int
+        height: int
+        width, height = image.size
+        if width > height:
+            left: int = (width - height) // 2
+            image = image.crop((left, 0, left + height, height))
         image = image.resize((512, 512))
 
         # Inference
-        results = model.infer(image)[0]
-        detections = sv.Detections.from_inference(results)
+        results: Any = model.infer(image)[0]
+        detections: sv.Detections = sv.Detections.from_inference(results)
 
-        # Filter detections by confidence (>50%)
-        high_confidence_mask = detections.confidence > 0.5
-        filtered_detections = detections[high_confidence_mask]
+        # Update trackers
+        detections = tracker.update_with_detections(detections)
 
-        # Print tomato locations and confidences if any high-confidence detections
+        # Create annotations
+        labels: list[str] = [f"#{id}" for id in detections.tracker_id]
+        annotated_frame = box_annotator.annotate(scene=image, detections=detections)
+        annotated_frame = label_annotator.annotate(
+            scene=annotated_frame,
+            detections=detections,
+            labels=labels,
+        )
+
+        # Print tomato locations and confidences if any persisting detections
         time_delta = time.time() - last_time
         last_time = time.time()
-        if len(filtered_detections) > 0:
+        if len(detections) > 0:
             print(
-                f"🍅 Found {len(filtered_detections)} tomato(s) in {time_delta} seconds:"
+                f"🍅 Found {len(detections)} persisting tomato(s) in {time_delta} seconds:"
             )
             for i, (bbox, confidence) in enumerate(
-                zip(filtered_detections.xyxy, filtered_detections.confidence)
+                zip(detections.xyxy, detections.confidence)
             ):
                 x1, y1, x2, y2 = bbox
                 center_x = (x1 + x2) / 2
@@ -131,26 +149,21 @@ if __name__ == "__main__":
                 )
             print("-" * 30)
 
-        # Annotate only high-confidence detections
-        annotated = box_annotator.annotate(scene=image, detections=filtered_detections)
-
-        annotated = label_annotator.annotate(
-            scene=annotated, detections=filtered_detections
+        # RGB → BGR
+        annotated_np: np.ndarray = np.array(annotated_frame)
+        annotated_bgr: cv2.typing.MatLike = cv2.cvtColor(
+            annotated_np, cv2.COLOR_RGB2BGR
         )
 
-        # RGB → BGR
-        annotated_np = np.array(annotated)
-        annotated_bgr = cv2.cvtColor(annotated_np, cv2.COLOR_RGB2BGR)
-
         # Add FPS overlay
-        fps = 1.0 / time_delta if time_delta > 0 else 0
+        fps: float = 1.0 / time_delta if time_delta > 0 else 0
         cv2.putText(
             annotated_bgr,
             f"FPS: {fps:.1f}",
             (10, 30),
             cv2.FONT_HERSHEY_SIMPLEX,
             1,
-            (255, 255, 255),
+            (20, 20, 255),
             2,
         )
 
