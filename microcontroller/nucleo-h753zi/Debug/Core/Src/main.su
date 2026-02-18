@@ -18,5 +18,5 @@
 ../Core/Src/main.c:867:6:CO	64	static
 ../Core/Src/main.c:952:6:CA	16	static
 ../Core/Src/main.c:967:6:StartDefaultTask	16	static
-../Core/Src/main.c:994:6:StartHomeSequence	56	static
-../Core/Src/main.c:1037:6:Error_Handler	4	static,ignoring_inline_asm
+../Core/Src/main.c:995:6:StartHomeSequence	56	static
+../Core/Src/main.c:1038:6:Error_Handler	4	static,ignoring_inline_asm

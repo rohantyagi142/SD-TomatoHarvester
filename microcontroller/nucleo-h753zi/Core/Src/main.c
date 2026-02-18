@@ -779,7 +779,7 @@ void FY(uint8_t *args) {
 	        return;
 	    }
     if (y.state != MOTOR_IDLE) y.state = MOTOR_IDLE;
-    __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
+
     HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
     y.steps = atoi((const char *) args) * 2;
@@ -971,15 +971,16 @@ void StartDefaultTask(void *argument)
   /* Infinite loop */
   for(;;)
   {
-	  // Wait indefinitely until a semaphore is given (data received)
-	         osSemaphoreAcquire(usb_rx_semaphore, osWaitForever);
+	  // Wait here until the USB interrupt releases this semaphore
+	      // This uses 0% CPU while waiting!
+	      if (osSemaphoreAcquire(usb_rx_semaphore, osWaitForever) == osOK)
+	      {
+	        // Pass the buffer and length to fix the build error
+	        rxprocessing(RxBuffer, RxLength);
 
-	         // Process the received data
-	         rxprocessing(RxBuffer, RxLength);
-	         dataReceived = false;   // clear flag
-
-	         // No delay – task will block again on the semaphore
-    osDelay(1);
+	        // Clear the length so we don't double-process
+	        RxLength = 0;
+	      }
   }
   /* USER CODE END 5 */
 }
@@ -995,7 +996,7 @@ void StartHomeSequence(void *argument)
 {
     // If homing already done, suspend immediately (should never happen)
     if (homing_complete) {
-        osThreadSuspend(NULL);
+        osThreadSuspend(StartHomeSequence);
     }
 
     // --- Take the mutex – no motor commands can run during homing ---

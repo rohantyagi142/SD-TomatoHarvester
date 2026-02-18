@@ -17,6 +17,6 @@
 ../Core/Src/main.c:852:6:ARM	2
 ../Core/Src/main.c:867:6:CO	18
 ../Core/Src/main.c:952:6:CA	1
-../Core/Src/main.c:967:6:StartDefaultTask	1
-../Core/Src/main.c:994:6:StartHomeSequence	2
-../Core/Src/main.c:1037:6:Error_Handler	1
+../Core/Src/main.c:967:6:StartDefaultTask	2
+../Core/Src/main.c:995:6:StartHomeSequence	2
+../Core/Src/main.c:1038:6:Error_Handler	1
