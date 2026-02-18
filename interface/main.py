@@ -142,6 +142,18 @@ if __name__ == "__main__":
         annotated_np = np.array(annotated)
         annotated_bgr = cv2.cvtColor(annotated_np, cv2.COLOR_RGB2BGR)
 
+        # Add FPS overlay
+        fps = 1.0 / time_delta if time_delta > 0 else 0
+        cv2.putText(
+            annotated_bgr,
+            f"FPS: {fps:.1f}",
+            (10, 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1,
+            (255, 255, 255),
+            2,
+        )
+
         # Display
         cv2.imshow("Tomato Detection (Webcam)", annotated_bgr)
         cv2.waitKey(1)
