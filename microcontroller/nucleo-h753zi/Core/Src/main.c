@@ -29,20 +29,6 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-typedef struct AxisGPIO {
-	uint16_t motor_en_pin;
-	GPIO_TypeDef* motor_en_port;
-	uint16_t motor_dir_pin;
-	GPIO_TypeDef* motor_dir_port;
-	unsigned int extend_dir;  // Whichever GPIO direction moves the motor towards its associated limit switch.
-	uint16_t motor_step_pin;
-	GPIO_TypeDef* motor_step_port;
-
-	uint16_t limit_pin;
-	GPIO_TypeDef* limit_port;
-
-	unsigned long int step_range;  // Range of motor in steps
-} AxisGPIO;
 
 
 
@@ -59,9 +45,7 @@ typedef struct AxisGPIO {
 
 /* Private macro -------------------------------------------------------------*/
 /* USER CODE BEGIN PM */
-osMutexId_t homing_mutex;
-uint8_t homing_complete = 0;
-osSemaphoreId_t usb_rx_semaphore;
+
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
@@ -70,21 +54,13 @@ TIM_HandleTypeDef htim1;
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim4;
 
-/* Definitions for defaultTask */
-osThreadId_t defaultTaskHandle;
-const osThreadAttr_t defaultTask_attributes = {
-  .name = "defaultTask",
-  .stack_size = 512 * 4,
-  .priority = (osPriority_t) osPriorityHigh,
-};
-/* Definitions for HomeSequence */
-osThreadId_t HomeSequenceHandle;
-const osThreadAttr_t HomeSequence_attributes = {
-  .name = "HomeSequence",
-  .stack_size = 128 * 4,
-  .priority = (osPriority_t) osPriorityNormal,
-};
+
 /* USER CODE BEGIN PV */
+
+osMutexId_t homing_mutex;
+uint8_t homing_complete = 0;
+osSemaphoreId_t usb_rx_semaphore;
+
 unsigned int home_state = 0;
 uint8_t closed = 0;
 extern uint8_t RxBuffer[];
@@ -168,9 +144,7 @@ static void MX_GPIO_Init(void);
 static void MX_TIM1_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_TIM4_Init(void);
-void StartDefaultTask(void *argument);
-void StartHomeSequence(void *argument);
-
+extern void FreeRTOS_Init(void);
 /* USER CODE BEGIN PFP */
 
 /* USER CODE END PFP */
@@ -254,42 +228,7 @@ int main(void)
   /* USER CODE END 2 */
 
   /* Init scheduler */
-  osKernelInitialize();
-
-  /* USER CODE BEGIN RTOS_MUTEX */
-  /* add mutexes, ... */
-  homing_mutex = osMutexNew(NULL);
-  /* USER CODE END RTOS_MUTEX */
-
-  /* USER CODE BEGIN RTOS_SEMAPHORES */
-  /* add semaphores, ... */
-  usb_rx_semaphore = osSemaphoreNew(1, 0, NULL);
-  /* USER CODE END RTOS_SEMAPHORES */
-
-  /* USER CODE BEGIN RTOS_TIMERS */
-  /* start timers, add new ones, ... */
-  /* USER CODE END RTOS_TIMERS */
-
-  /* USER CODE BEGIN RTOS_QUEUES */
-  /* add queues, ... */
-  /* USER CODE END RTOS_QUEUES */
-
-  /* Create the thread(s) */
-  /* creation of defaultTask */
-  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
-  /* creation of HomeSequence */
-  HomeSequenceHandle = osThreadNew(StartHomeSequence, NULL, &HomeSequence_attributes);
-  /* USER CODE BEGIN RTOS_THREADS */
-  /* add threads, ... */
-  /* USER CODE END RTOS_THREADS */
-
-  /* USER CODE BEGIN RTOS_EVENTS */
-  /* add events, ... */
-  /* USER CODE END RTOS_EVENTS */
-
-  /* Start scheduler */
-  osKernelStart();
-
+  FreeRTOS_Init();
   /* We should never get here as control is now taken by the scheduler */
 
   /* Infinite loop */
@@ -717,17 +656,27 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     }
 }
 void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
-	RxBuffer[RxLength] = '\0';
+	if (RxLength < 64) {
+	        RxBuffer[RxLength] = '\0';
+	    } else {
+	        RxBuffer[63] = '\0';
+	    }
+    RxBuffer[RxLength] = '\0';
 
-	char *cmd = strtok((char*)RxBuffer, " ");
-	char *args = strtok(NULL, "");
+    char *cmd = strtok((char*)RxBuffer, " ");
+    char *args = strtok(NULL, "");
 
-	for(int i = 0; i < NUM_CMDS; i++){
-		if(strcmp(cmd, cmds[i].cmd) == 0){
-			cmds[i].function((uint8_t*)args);
-			return;
-		}
-	}
+    // Safety: If no arguments provided, point to an empty string
+    if (args == NULL) {
+        args = "";
+    }
+
+    for(int i = 0; i < NUM_CMDS; i++){
+        if(strcmp(cmd, cmds[i].cmd) == 0){
+            cmds[i].function((uint8_t*)args);
+            return;
+        }
+    }
 }
 
 void FX(uint8_t *args){
@@ -957,70 +906,7 @@ void CA(uint8_t *args) {
 
 
 
-/* USER CODE BEGIN Header_StartDefaultTask */
-/**
-  * @brief  Function implementing the defaultTask thread.
-  * @param  argument: Not used
-  * @retval None
-  */
-/* USER CODE END Header_StartDefaultTask */
-void StartDefaultTask(void *argument)
-{
-  /* init code for USB_DEVICE */
-  /* USER CODE BEGIN 5 */
-  /* Infinite loop */
-  for(;;)
-  {
-	  // Wait here until the USB interrupt releases this semaphore
-	      // This uses 0% CPU while waiting!
-	      if (osSemaphoreAcquire(usb_rx_semaphore, osWaitForever) == osOK)
-	      {
-	        // Pass the buffer and length to fix the build error
-	        rxprocessing(RxBuffer, RxLength);
 
-	        // Clear the length so we don't double-process
-	        RxLength = 0;
-	      }
-  }
-  /* USER CODE END 5 */
-}
-
-/* USER CODE BEGIN Header_StartHomeSequence */
-/**
-* @brief Function implementing the HomeSequence thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_StartHomeSequence */
-void StartHomeSequence(void *argument)
-{
-    // If homing already done, suspend immediately (should never happen)
-    if (homing_complete) {
-        osThreadSuspend(StartHomeSequence);
-    }
-
-    // --- Take the mutex – no motor commands can run during homing ---
-    osMutexAcquire(homing_mutex, osWaitForever);
-
-    // --- Home X (using XH motor, as in your original code) ---
-    home_axis(xh_axis);
-
-    // --- Home Y ---
-    home_axis(y_axis);
-
-    // --- Home Z ---
-    home_axis(z_axis);
-
-    // --- Release mutex – homing is complete ---
-    osMutexRelease(homing_mutex);
-
-    homing_complete = 1;
-
-
-
-    // --- Suspend this thread forever – it never runs again ---
-    osThreadSuspend(NULL);
-}
 /**
   * @brief  Period elapsed callback in non blocking mode
   * @note   This function is called  when TIM6 interrupt took place, inside
