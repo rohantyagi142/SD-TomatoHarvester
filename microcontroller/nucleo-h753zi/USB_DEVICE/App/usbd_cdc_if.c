@@ -20,6 +20,7 @@
 
 /* Includes ------------------------------------------------------------------*/
 #include "usbd_cdc_if.h"
+#include "cmsis_os.h"
 
 /* USER CODE BEGIN INCLUDE */
 #define RX_BUFFER_SIZE 256
@@ -36,6 +37,7 @@
 uint8_t RxBuffer[RX_BUFFER_SIZE];
 uint32_t RxLength = 0;
 volatile uint8_t dataReceived = false;
+extern osSemaphoreId_t usb_rx_semaphore;
 /* USER CODE END PV */
 
 /** @addtogroup STM32_USB_OTG_DEVICE_LIBRARY
@@ -265,14 +267,23 @@ static int8_t CDC_Control_FS(uint8_t cmd, uint8_t* pbuf, uint16_t length)
 static int8_t CDC_Receive_FS(uint8_t* Buf, uint32_t *Len)
 {
   /* USER CODE BEGIN 6 */
-	if(!dataReceived){
-			memcpy(RxBuffer, Buf, *Len);
-			RxLength = *Len;
-			dataReceived = true;
-		}
-  USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
-  USBD_CDC_ReceivePacket(&hUsbDeviceFS);
-  return (USBD_OK);
+	  uint32_t length = *Len;
+
+	  // Copy data to our local buffer so the USB hardware can receive more data
+	  if (length < RX_BUFFER_SIZE) {
+	      memcpy(RxBuffer, Buf, length);
+	      RxLength = length;
+	      dataReceived = true;
+
+	      // Wake up the StartDefaultTask in main.c
+	      osSemaphoreRelease(usb_rx_semaphore);
+	  }
+
+	  // Tell the USB hardware we are ready for the next packet
+	  USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &UserRxBufferFS[0]);
+	  USBD_CDC_ReceivePacket(&hUsbDeviceFS);
+
+	  return (USBD_OK);
   /* USER CODE END 6 */
 }
 

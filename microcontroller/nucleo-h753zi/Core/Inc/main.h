@@ -1,21 +1,21 @@
 /* USER CODE BEGIN Header */
 /**
-  ******************************************************************************
-  * @file           : main.h
-  * @brief          : Header for main.c file.
-  *                   This file contains the common defines of the application.
-  ******************************************************************************
-  * @attention
-  *
-  * Copyright (c) 2025 STMicroelectronics.
-  * All rights reserved.
-  *
-  * This software is licensed under terms that can be found in the LICENSE file
-  * in the root directory of this software component.
-  * If no LICENSE file comes with this software, it is provided AS-IS.
-  *
-  ******************************************************************************
-  */
+ ******************************************************************************
+ * @file           : main.h
+ * @brief          : Header for main.c file.
+ *                   This file contains the common defines of the application.
+ ******************************************************************************
+ * @attention
+ *
+ * Copyright (c) 2025 STMicroelectronics.
+ * All rights reserved.
+ *
+ * This software is licensed under terms that can be found in the LICENSE file
+ * in the root directory of this software component.
+ * If no LICENSE file comes with this software, it is provided AS-IS.
+ *
+ ******************************************************************************
+ */
 /* USER CODE END Header */
 
 /* Define to prevent recursive inclusion -------------------------------------*/
@@ -38,10 +38,49 @@ extern "C" {
 /* USER CODE BEGIN ET */
 typedef void (*CmdFunction)(uint8_t *args);
 
-typedef struct{
+typedef struct {
 	char *cmd;
 	CmdFunction function;
 } Command;
+
+
+
+/* USER CODE BEGIN PTD */
+typedef enum {
+    MOTOR_IDLE,
+    MOTOR_POS,
+    MOTOR_NEG,
+    MOTOR_HOMING
+} MotorState;
+
+typedef struct {
+    uint32_t steps;
+    uint32_t total_steps;
+    uint32_t active_window;
+    MotorState state;
+
+    // Homing support
+    GPIO_TypeDef* limit_port;
+    uint16_t      limit_pin;
+    GPIO_TypeDef* en_port;      // enable pin port (for Y, Z)
+    uint16_t      en_pin;       // enable pin (for Y, Z)
+} Motor;
+
+typedef struct  {
+	uint16_t motor_en_pin;
+	GPIO_TypeDef* motor_en_port;
+	uint16_t motor_dir_pin;
+	GPIO_TypeDef* motor_dir_port;
+	unsigned int extend_dir;  // Whichever GPIO direction moves the motor towards its associated limit switch.
+	uint16_t motor_step_pin;
+	GPIO_TypeDef* motor_step_port;
+
+	uint16_t limit_pin;
+	GPIO_TypeDef* limit_port;
+
+	unsigned long int step_range;  // Range of motor in steps
+} AxisGPIO;
+/* USER CODE END PTD */
 /* USER CODE END ET */
 
 /* Exported constants --------------------------------------------------------*/
@@ -59,7 +98,7 @@ void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
 void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength);
-extern uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len);
+extern uint8_t CDC_Transmit_FS(uint8_t *Buf, uint16_t Len);
 void FX(uint8_t *args);
 void RX(uint8_t *args);
 void FY(uint8_t *args);
@@ -67,6 +106,9 @@ void RY(uint8_t *args);
 void FZ(uint8_t *args);
 void RZ(uint8_t *args);
 void ARM(uint8_t *args);
+void CO(uint8_t *args);
+void CA(uint8_t *args);
+
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
@@ -116,7 +158,8 @@ void ARM(uint8_t *args);
 #define YLED_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
-#define NUM_CMDS 7
+#define NUM_CMDS 9
+
 /* USER CODE END Private defines */
 
 #ifdef __cplusplus
