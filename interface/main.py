@@ -5,136 +5,124 @@ import numpy as np
 from PIL import Image
 from inference import get_model
 import supervision as sv
-
-
-# Find All Available Cameras
-def find_all_cameras(max_index=10):
-    available_cameras = []
-
-    for i in range(max_index):
-        cap = cv2.VideoCapture(i)
-
-        if cap.isOpened():
-            # Get camera info
-            width = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
-            height = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
-            fps = cap.get(cv2.CAP_PROP_FPS)
-            available_cameras.append(
-                {
-                    "index": i,
-                    "width": int(width),
-                    "height": int(height),
-                    "fps": int(fps),
-                }
-            )
-
-        cap.release()
-
-    return available_cameras
-
-
-# Display camera options and let user select
-def select_camera():
-    cameras = find_all_cameras()
-
-    if not cameras:
-        print("Error: No cameras found.")
-        exit()
-
-    print("Available cameras:")
-    print("-" * 50)
-    for cam in cameras:
-        print(
-            f"Camera {cam['index']}: {cam['width']}x{cam['height']} @ {cam['fps']}fps"
-        )
-
-    while True:
-        try:
-            choice = int(input(f"\nSelect camera (0-{len(cameras)-1}): "))
-            if 0 <= choice < len(cameras):
-                selected_cam = cameras[choice]
-                cap = cv2.VideoCapture(selected_cam["index"])
-                if cap.isOpened():
-                    print(f"Using camera {selected_cam['index']}")
-                    return cap, selected_cam["index"]
-                else:
-                    print("Failed to open selected camera. Please try another.")
-            else:
-                print("Invalid selection. Please try again.")
-        except ValueError:
-            print("Please enter a valid number.")
-
+import depthai as dai
 
 if __name__ == "__main__":
 
-    # Select camera
-    cap, cam_index = select_camera()
-
-    last_time: float = time.time()
-    time_delta: float
+    # load roboflow model
+    print("getting model from roboflow")
+    model = get_model(model_id="tomato-detection-6e2bq/5")
 
     # Create trackers
+    print("Creating trackers and anatators")
     tracker: sv.ByteTrack = sv.ByteTrack(
         track_activation_threshold=0.5,
         lost_track_buffer=60,
         minimum_consecutive_frames=30,
     )
 
+    # Connect to camera
+    print("Connecting to camera")
+    RGB_SOCKET = dai.CameraBoardSocket.CAM_A
+    LEFT_SOCKET = dai.CameraBoardSocket.CAM_B
+    RIGHT_SOCKET = dai.CameraBoardSocket.CAM_C
+
     # Create Annotators
-    box_annotator = sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)
-    label_annotator = sv.LabelAnnotator(color_lookup=sv.ColorLookup.INDEX)
+    print("Creating annotators")
+    box_annotator: sv.BoxAnnotator = sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)
+    label_annotator: sv.LabelAnnotator = sv.LabelAnnotator(color_lookup=sv.ColorLookup.INDEX)
 
-    # Load Roboflow Model
-    print("Getting model from roboflow")
-    model = get_model(model_id="tomato-detection-6e2bq/5")
+    pipeline = dai.Pipeline()
+    platform = pipeline.getDefaultDevice().getPlatform()
 
-    # Main Loop
-    print("\nStarting tomato detection...")
-    print("-" * 50)
+    camRgb = pipeline.create(dai.node.Camera).build(RGB_SOCKET)
+    left = pipeline.create(dai.node.Camera).build(LEFT_SOCKET)
+    right = pipeline.create(dai.node.Camera).build(RIGHT_SOCKET)
+    stereo = pipeline.create(dai.node.StereoDepth)
+    sync = pipeline.create(dai.node.Sync)
 
-    while True:
+    stereo.setExtendedDisparity(True)
 
-        ret: bool
-        frame: cv2.typing.MatLike
-        ret, frame = cap.read()
+    rgbOut = camRgb.requestOutput(size=(1280, 960), enableUndistortion=True)
+    leftOut = left.requestOutput(size=(640, 400))
+    rightOut = right.requestOutput(size=(640, 400))
 
-        if not ret:
-            print("Failed to grab frame, exiting...")
-            break
+    rgbOut.link(sync.inputs["rgb"])
+    leftOut.link(stereo.left)
+    rightOut.link(stereo.right)
 
-        # BGR → RGB
-        rgb_frame: cv2.typing.MatLike = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        image: Image.Image = Image.fromarray(rgb_frame)
+    stereo.depth.link(sync.inputs["depth_aligned"])
+    rgbOut.link(stereo.inputAlignTo)
 
-        # Crop to square retaining original height, then downscale to 512x512
-        width: int
-        height: int
-        width, height = image.size
-        if width > height:
-            left: int = (width - height) // 2
-            image = image.crop((left, 0, left + height, height))
-        image = image.resize((512, 512))
+    queue = sync.out.createOutputQueue()
 
-        # Inference
-        results: Any = model.infer(image)[0]
-        detections: sv.Detections = sv.Detections.from_inference(results)
+    # Create cv2 window
+    print("Creating cv2 window")
+    window_name: str = "tomato_harvester"
+    cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+    cv2.resizeWindow(window_name, 1280, 720)
 
-        # Update trackers
-        detections = tracker.update_with_detections(detections)
+    # Connect to device and start pipeline
+    print("Starting pipeline")
+    with pipeline:
+        pipeline.start()
 
-        # Create annotations
-        labels: list[str] = [f"#{id}" for id in detections.tracker_id]
-        annotated_frame = box_annotator.annotate(scene=image, detections=detections)
-        annotated_frame = label_annotator.annotate(
-            scene=annotated_frame,
-            detections=detections,
-            labels=labels,
-        )
+        device = pipeline.getDefaultDevice()
+        calib = device.readCalibration()
 
-        # Print tomato locations and confidences if any persisting detections
-        time_delta = time.time() - last_time
-        last_time = time.time()
-        if len(detections) > 0:
+        last_time: float = time.time()
+        time_delta: float
+
+        # Main Loop
+        print("\nStarting tomato detection...")
+        print("-" * 50)
+
+        while True:
+
+            print("Getting frame")
+            messageGroup = queue.get()
+            assert isinstance(messageGroup, dai.MessageGroup)
+
+            frameRgb = messageGroup["rgb"]
+            frameDepth = messageGroup["depth_aligned"]
+
+            # # BGR → RGB
+            # rgb_frame: cv2.typing.MatLike = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            frame: np.ndarray = frameRgb.getCvFrame()
+            image: Image.Image = Image.fromarray(frame)
+
+            # Crop to square retaining original height, then downscale to 512x512
+            print("Scaling")
+            width: int
+            height: int
+            width, height = image.size
+            if width > height:
+                left: int = (width - height) // 2
+                image = image.crop((left, 0, left + height, height))
+            image = image.resize((512, 512))
+
+            # Inference
+            print("Inferring")
+            results: Any = model.infer(image)[0]
+            detections: sv.Detections = sv.Detections.from_inference(results)
+
+            # Update trackers
+            print("Update trackers")
+            detections = tracker.update_with_detections(detections)
+
+            # Create annotations
+            print("Annotating")
+            labels: list[str] = [f"#{id}" for id in detections.tracker_id]
+            annotated_frame = box_annotator.annotate(scene=image, detections=detections)
+            annotated_frame = label_annotator.annotate(
+                scene=annotated_frame,
+                detections=detections,
+                labels=labels,
+            )
+
+            # Print tomato locations and confidences if any persisting detections
+            time_delta = time.time() - last_time
+            last_time = time.time()
             print(
                 f"🍅 Found {len(detections)} persisting tomato(s) in {time_delta} seconds:"
             )
@@ -149,28 +137,28 @@ if __name__ == "__main__":
                 )
             print("-" * 30)
 
-        # RGB → BGR
-        annotated_np: np.ndarray = np.array(annotated_frame)
-        annotated_bgr: cv2.typing.MatLike = cv2.cvtColor(
-            annotated_np, cv2.COLOR_RGB2BGR
-        )
+            # RGB → BGR
+            annotated_np: np.ndarray = np.array(annotated_frame)
+            annotated_bgr: cv2.typing.MatLike = cv2.cvtColor(
+                annotated_np, cv2.COLOR_RGB2BGR
+            )
 
-        # Add FPS overlay
-        fps: float = 1.0 / time_delta if time_delta > 0 else 0
-        cv2.putText(
-            annotated_bgr,
-            f"FPS: {fps:.1f}",
-            (10, 30),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1,
-            (20, 20, 255),
-            2,
-        )
+            # Add FPS overlay
+            fps: float = 1.0 / time_delta if time_delta > 0 else 0
+            cv2.putText(
+                annotated_bgr,
+                f"FPS: {fps:.1f}",
+                (10, 30),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1,
+                (20, 20, 255),
+                2,
+            )
 
-        # Display
-        cv2.imshow("Tomato Detection (Webcam)", annotated_bgr)
-        cv2.waitKey(1)
+            # Display
+            print("Displaying frame")
+            cv2.imshow(window_name, frame)
+            cv2.waitKey(1)
 
     # Cleanup
-    cap.release()
     cv2.destroyAllWindows()
