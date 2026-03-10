@@ -3,12 +3,14 @@
 import time
 from serial import Serial
 import depthai as dai
+import numpy as np
+import math
 from depthai import MessageQueue, CameraBoardSocket, Pipeline, Device, CalibrationHandler, ADatatype, ImgFrame
 from depthai.node import Camera, StereoDepth, Sync
 import cv2
 from sshkeyboard import stop_listening, listen_keyboard
 from ultralytics import YOLO
-from ultralytics.engine.results import Results
+from ultralytics.engine.results import Results, Boxes
 from enum import Enum
 from threading import Thread
 
@@ -34,6 +36,58 @@ METERS_PER_STEP: int = 0.00619 / 1000
 X_STEP_MAX: int = 38500
 Y_STEP_MAX: int = 105000
 Z_STEP_MAX: int = 81500
+
+def convert_A_from_C_to_G(point_A_in_C):
+
+    # Frame Gantry (base frame)
+    G_ORIGIN = np.array([0.0, 0.0, 0.0])
+    G_ROT_X = 0.0
+    G_ROT_Y = 0.0
+    G_ROT_Z = 0.0
+
+    # Frame Camera relative to the origin
+    C_ORIGIN = np.array([0.067, 0.95, 0.43])
+    C_ROT_X = -38.0   # downward tilt about the X axis
+    C_ROT_Y = 0.0
+    C_ROT_Z = 0.0
+
+    TRANSLATION = C_ORIGIN - G_ORIGIN
+
+    #Rotation matrix from C to Origin (This should likely never change)
+    #And once this has been done we should only be doing translations given the position of the gantry arm
+
+    rx = math.radians(C_ROT_X) #math.sin() expects radians so we convert the angle from degrees to radians
+    ry = math.radians(C_ROT_Y)
+    rz = math.radians(C_ROT_Z)
+
+    Rx = np.array([
+        [1, 0, 0],
+        [0, math.cos(rx), -math.sin(rx)],
+        [0, math.sin(rx),  math.cos(rx)]
+    ])
+
+    Ry = np.array([
+        [ math.cos(ry), 0, math.sin(ry)],
+        [0, 1, 0],
+        [-math.sin(ry), 0, math.cos(ry)]
+    ])
+
+    Rz = np.array([
+        [math.cos(rz), -math.sin(rz), 0],
+        [math.sin(rz),  math.cos(rz), 0],
+        [0, 0, 1]
+    ])
+
+    #Order matters
+    R_CG = Rz @ Ry @ Rx
+
+    p_C = np.array(point_A_in_C, dtype=float)
+
+    #Rotate by Rotation matrix R_CG, and then translate by the translation vector in XYZ from the Camera to the Gantry
+    p_G = R_CG @ p_C + TRANSLATION
+
+    return p_G
+
 
 # Setup coms with oak d camera
 def setup_camera() -> tuple[Pipeline, MessageQueue, Camera]: 
@@ -119,6 +173,7 @@ if __name__ == "__main__":
 
         # Enter main loop
         print("Entering main loop")
+        print("Press space to enter target mode. Type the number of a detection then press enter to path to it. When the path is complete the program will enter idle mode again.")
         while True:
 
             # Get RGB and depth frame from the camera
@@ -134,8 +189,47 @@ if __name__ == "__main__":
             result: Results = model(frame, verbose=False)[0]
                 
             # Annotate image
-            if state != HarvestState.DISABLED:
-                pass # TODO Annotated image
+            if state != HarvestState.DISABLED and result.boxes is not None:
+
+                    # Filter results by confidence >25% and of the correct class
+                    real_detections: list[Boxes] = []
+                    box: Boxes
+                    for i, box in enumerate(result.boxes):
+                        class_id = int(box.cls[0])
+                        confidence = float(box.conf[0]) 
+                        class_name = result.names[class_id] if result.names else f"Class_{class_id}"
+                        
+                        if confidence > 0.25 and class_id == 0:
+                            real_detections.append((i, box))
+                    
+                    # Annotate each detection and print info about it
+                    print(f"Detected {len(real_detections)} tomatoes:")
+                    for idx, (i, box) in enumerate(real_detections):
+
+                        # Get box information
+                        x1: int
+                        y1: int
+                        x2: int
+                        y2: int
+                        x1, y1, x2, y2 = [int(coord) for coord in box.xyxy[0].tolist()]
+                        center: tuple[int, int] = (int(x1+x2)//2, int(y1+y2)//2)
+
+                        # Draw bounding box on frame
+                        cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                        cv2.circle(frame, center, 10, (0, 255, 0), 2)
+                        
+                        # Add label with confidence
+                        class_id: int = int(box.cls[0])
+                        confidence: float = float(box.conf[0])
+                        class_name: str = result.names[class_id] if result.names else f"Class_{class_id}"
+                        label: str = f"{class_name}: {confidence:.2f}"
+                        cv2.putText(frame, label, (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
+
+                        # Calculate depth at center of detection
+                        depth: float = depthFrame[center[0], center[1]] / 1000   # In meters
+                        
+                        # Print detection info
+                        print(f"  {idx+1}. {class_name}: confidence = {confidence:.2f} depth = {depth:.2f}m")
             
             # Display next frame
             if state != HarvestState.TARGET_SELECTION:
@@ -172,47 +266,3 @@ if __name__ == "__main__":
                 else: 
                     print("Failed")
                     state = HarvestState.DISABLED
-            
-            # # Convert to PIL Image for inference
-            # image: Image = Image.fromarray(frameRgb)
-            
-            # # Crop to square retaining original height, then downscale to 512x512
-            # width: int
-            # height: int
-            # width, height = image.size
-            # if width > height:
-            #     left = (width - height) // 2
-            #     image = image.crop((left, 0, left + height, height))
-            # image = image.resize((512, 512))
-
-            # # Run inference
-            # print("Running inference...")
-            # results = model.infer(image)[0]
-            # detections = sv.Detections.from_inference(results)
-            
-            # # Scale detections back to original frame size
-            # if len(detections) > 0:
-            #     # Scale back from 512x512 to original crop size, then to full frame
-            #     scale_factor = height / 512  # Scale from 512 back to crop size
-            #     detections.xyxy *= scale_factor
-                
-            #     # Adjust for crop offset if image was cropped
-            #     if width > height:
-            #         left_offset = (width - height) // 2
-            #         detections.xyxy[:, [0, 2]] += left_offset  # Add offset to x coordinates
-            
-            # # Print detection info
-            # print(f"🍅 Found {len(detections)} tomato(s):")
-            # for i, (bbox, confidence) in enumerate(zip(detections.xyxy, detections.confidence)):
-            #     x1, y1, x2, y2 = bbox
-            #     center_x = (x1 + x2) / 2
-            #     center_y = (y1 + y2) / 2
-            #     print(f"  Tomato {i+1}: Center({center_x:.1f}, {center_y:.1f}) | Confidence: {confidence:.2%}")
-            
-            # # Display frame with detections using matplotlib
-            # display_frame_with_boxes(frame_rgb, detections, depthFrame)
-            
-            # # Check if window is still open
-            # if not plt.fignum_exists(fig.number):
-            #     print("Window closed, exiting...")
-            #     break
