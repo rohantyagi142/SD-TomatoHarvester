@@ -195,9 +195,8 @@ if __name__ == "__main__":
                     real_detections: list[Boxes] = []
                     box: Boxes
                     for i, box in enumerate(result.boxes):
-                        class_id = int(box.cls[0])
-                        confidence = float(box.conf[0]) 
-                        class_name = result.names[class_id] if result.names else f"Class_{class_id}"
+                        class_id: int = int(box.cls[0])
+                        confidence: float = float(box.conf[0]) 
                         
                         if confidence > 0.25 and class_id == 0:
                             real_detections.append((i, box))
@@ -222,14 +221,18 @@ if __name__ == "__main__":
                         class_id: int = int(box.cls[0])
                         confidence: float = float(box.conf[0])
                         class_name: str = result.names[class_id] if result.names else f"Class_{class_id}"
-                        label: str = f"{class_name}: {confidence:.2f}"
+                        label: str = f"{str(idx)}: {confidence:.2f}"
                         cv2.putText(frame, label, (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
 
                         # Calculate depth at center of detection
                         depth: float = depthFrame[center[0], center[1]] / 1000   # In meters
+
+                        # Translate center and depth coordinates to gantry frame coordinates
+                        center_to_gantry: tuple[int, int] = (center[0]/METERS_PER_STEP, center[1]/METERS_PER_STEP)
+                        coords_gantry: tuple[int, int, int] = convert_A_from_C_to_G([center_to_gantry[0], center_to_gantry[1], depth])
                         
                         # Print detection info
-                        print(f"  {idx+1}. {class_name}: confidence = {confidence:.2f} depth = {depth:.2f}m")
+                        print(f"  {idx+1}. {class_name}: depth = {depth:.2f}m | gantry_coords = {coords_gantry}")
             
             # Display next frame
             if state != HarvestState.TARGET_SELECTION:
