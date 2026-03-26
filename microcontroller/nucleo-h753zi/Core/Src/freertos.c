@@ -150,8 +150,9 @@ void StartDefaultTask(void *argument)
 /* USER CODE END Header_StartHomeSequence */
 void StartHomeSequence(void *argument)
 {
-    // If homing already done, suspend immediately (should never happen)
-	if (homing_complete) {
+   for (;;) {
+	if (homing_complete) { // checks if the homing process has already been done
+
 		osThreadTerminate(NULL);  // Use the correct handle
 	}
 
@@ -171,15 +172,11 @@ void StartHomeSequence(void *argument)
     osMutexRelease(homing_mutex);
 
     homing_complete = 1;
-
-
-
-    // --- Suspend this thread forever – it never runs again ---
-    osThreadTerminate(NULL);   // or just return;
-
-    while(1) {
-            osDelay(1000);
-        }
+    // --- Suspend this thread --- It will not run until it is called again
+    osThreadSuspend(NULL);
+    osDelay(1);
+     }
 }
 /* USER CODE END Application */
+
 

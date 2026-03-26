@@ -58,12 +58,6 @@ typedef struct {
     uint32_t total_steps;
     uint32_t active_window;
     MotorState state;
-
-    // Homing support
-    GPIO_TypeDef* limit_port;
-    uint16_t      limit_pin;
-    GPIO_TypeDef* en_port;      // enable pin port (for Y, Z)
-    uint16_t      en_pin;       // enable pin (for Y, Z)
 } Motor;
 
 typedef struct  {
@@ -105,9 +99,7 @@ void FY(uint8_t *args);
 void RY(uint8_t *args);
 void FZ(uint8_t *args);
 void RZ(uint8_t *args);
-void ARM(uint8_t *args);
 void CO(uint8_t *args);
-void CA(uint8_t *args);
 
 /* USER CODE END EFP */
 
@@ -158,7 +150,7 @@ void CA(uint8_t *args);
 #define YLED_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
-#define NUM_CMDS 9
+#define NUM_CMDS 7
 
 /* USER CODE END Private defines */
 

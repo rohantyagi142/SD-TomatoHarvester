@@ -38,9 +38,10 @@
 /* USER CODE BEGIN PD */
 #define false 0
 #define true 1
-#define MAX_SPEED_ARR 70    // Moderate top speed
+#define MAX_SPEED_ARR 50    // Moderate top speed
 #define MIN_SPEED_ARR 600   // Safe starting speed
 #define RAMP_WINDOW   750  // 750 steps of acceleration
+// The arm starts at the minimum speed and then progressively gets faster to the maximum speed
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -50,19 +51,18 @@
 
 /* Private variables ---------------------------------------------------------*/
 
-TIM_HandleTypeDef htim1;
-TIM_HandleTypeDef htim2;
-TIM_HandleTypeDef htim4;
-
+TIM_HandleTypeDef htim1; // Timer 1 - use for delay_us and is the overall system timer
+TIM_HandleTypeDef htim2; // Timer 2 - use for interrupts, specifically for the motors
+// Timer 6 is used to increment the tick, as a time base for the system
 
 /* USER CODE BEGIN PV */
 
+uint8_t retract_arm = true;
+
 osMutexId_t homing_mutex;
-uint8_t homing_complete = 0;
+uint8_t homing_complete = false;
 osSemaphoreId_t usb_rx_semaphore;
 
-unsigned int home_state = 0;
-uint8_t closed = 0;
 extern uint8_t RxBuffer[];
 extern uint32_t RxLength;
 extern volatile uint8_t dataReceived;
@@ -73,15 +73,17 @@ Command cmds[] = {
 	{"RY", RY},
 	{"FZ", FZ},
 	{"RZ", RZ},
-	{"ARM", ARM},
 	{"CO", CO},
-	{"CA", CA}
 };
-
+// Motor struct containing the step variables and state of the each position's motor
 volatile Motor x = {0, MOTOR_IDLE};
 volatile Motor y = {0, MOTOR_IDLE};
 volatile Motor z = {0, MOTOR_IDLE};
 
+/* the GPIO pins and ports for each position
+ * Note that there are two x axis (high and low) use to maintain position
+ * The XL_LIMIT pin and GPIO port is used for xh_axis, as disabling the XH_LIMIT pin will caused the arm to move downwards
+ */
 const AxisGPIO xh_axis = {
 	XH_EN_Pin,
 	XH_EN_GPIO_Port,
@@ -92,7 +94,7 @@ const AxisGPIO xh_axis = {
 	XH_STEP_GPIO_Port,
 	XL_LIMIT_Pin,
 	XL_LIMIT_GPIO_Port,
-	38500
+	38500 // Maximum amount of steps to reach from each end of the axis
 };
 
 const AxisGPIO xl_axis = {
@@ -105,7 +107,7 @@ const AxisGPIO xl_axis = {
 	XL_STEP_GPIO_Port,
 	XL_LIMIT_Pin,
 	XL_LIMIT_GPIO_Port,
-	38500
+	38500 // Maximum amount of steps to reach from each end of the axis
 };
 
 const AxisGPIO y_axis = {
@@ -118,7 +120,7 @@ const AxisGPIO y_axis = {
 	Y_STEP_GPIO_Port,
 	Y_LIMIT_Pin,
 	Y_LIMIT_GPIO_Port,
-	105000
+	105000 // Maximum amount of steps to reach from each end of the axis
 };
 
 const AxisGPIO z_axis = {
@@ -131,11 +133,12 @@ const AxisGPIO z_axis = {
 	Z_STEP_GPIO_Port,
 	Z_LIMIT_Pin,
 	Z_LIMIT_GPIO_Port,
-	81500
+	81500 // Maximum amount of steps to reach from each end of the axis
 };
 
-unsigned int curr_cords[3] = {19250,52500,40750}; // 38500, 105000, 81500
-unsigned int cords[3] = {0,0,0}; //x, y, z
+unsigned int curr_cords[3] = {19250,52500,40750}; /* Int array to track where the arm in steps
+* It is currently set at the halfway point between each end of their respective axis, as it will reach there after the homing process
+*/
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -143,7 +146,6 @@ void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
 static void MX_TIM1_Init(void);
 static void MX_TIM2_Init(void);
-static void MX_TIM4_Init(void);
 extern void FreeRTOS_Init(void);
 /* USER CODE BEGIN PFP */
 
@@ -219,7 +221,6 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM1_Init();
   MX_TIM2_Init();
-  MX_TIM4_Init();
   MX_USB_DEVICE_Init();
   /* USER CODE BEGIN 2 */
   HAL_TIM_Base_Start(&htim1);
@@ -389,50 +390,6 @@ static void MX_TIM2_Init(void)
 
 }
 
-/**
-  * @brief TIM4 Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_TIM4_Init(void)
-{
-
-  /* USER CODE BEGIN TIM4_Init 0 */
-
-  /* USER CODE END TIM4_Init 0 */
-
-  TIM_ClockConfigTypeDef sClockSourceConfig = {0};
-  TIM_MasterConfigTypeDef sMasterConfig = {0};
-
-  /* USER CODE BEGIN TIM4_Init 1 */
-
-  /* USER CODE END TIM4_Init 1 */
-  htim4.Instance = TIM4;
-  htim4.Init.Prescaler = 0;
-  htim4.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim4.Init.Period = 65535;
-  htim4.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-  htim4.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  if (HAL_TIM_Base_Init(&htim4) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  sClockSourceConfig.ClockSource = TIM_CLOCKSOURCE_INTERNAL;
-  if (HAL_TIM_ConfigClockSource(&htim4, &sClockSourceConfig) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  sMasterConfig.MasterOutputTrigger = TIM_TRGO_RESET;
-  sMasterConfig.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
-  if (HAL_TIMEx_MasterConfigSynchronization(&htim4, &sMasterConfig) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN TIM4_Init 2 */
-
-  /* USER CODE END TIM4_Init 2 */
-
-}
 
 /**
   * @brief GPIO Initialization Function
@@ -677,7 +634,15 @@ void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
             return;
         }
     }
+    if (strcmp(cmd, "ENABLE") == 0) {
+           	retract_arm = true;
+           	return;
+    } else if (strcmp(cmd, "DISABLE") == 0) {
+           	retract_arm = false;
+           	return;
+           }
 }
+
 
 void FX(uint8_t *args){
 	if (!homing_complete) return; // Ignore command if homing isn't done
@@ -798,20 +763,6 @@ void RZ(uint8_t *args) {
     osMutexRelease(homing_mutex);
 }
 
-void ARM(uint8_t *args){
-	//uint16_t length = strlen((const char *) args);
-	//CDC_Transmit_FS(args, length);
-	if (closed){
-		HAL_GPIO_WritePin(LIN_1_GPIO_Port, LIN_1_Pin, GPIO_PIN_SET);
-		HAL_GPIO_WritePin(LIN_2_GPIO_Port, LIN_2_Pin, GPIO_PIN_RESET);
-		closed = false;
-	} else {
-		 HAL_GPIO_WritePin(LIN_1_GPIO_Port, LIN_1_Pin, GPIO_PIN_RESET);
-		 HAL_GPIO_WritePin(LIN_2_GPIO_Port, LIN_2_Pin, GPIO_PIN_SET);
-		 //HAL_Delay(10000);
-		 closed = true;
-	}
-}
 
 void CO(uint8_t *args) {
 	if (!homing_complete) return; // Ignore command if homing isn't done
@@ -834,13 +785,13 @@ void CO(uint8_t *args) {
         // Stop current move
         motors[i]->state = MOTOR_IDLE;
 
-        int32_t diff = targets[i] - curr_cords[i];
+        int32_t diff = targets[i] - curr_cords[i]; // find the difference between the target
         if (diff == 0) continue; // No movement needed for this axis
 
         // Determine Direction and set GPIO
         // Note: Using your logic where POS = -1 to coordinates and NEG = +1
 
-        if (diff < 0) { // Moving toward "Forward" (decreasing coord)
+        if (diff < 0) { // Moving toward "Forward" (decreasing coordinates)
             motors[i]->state = MOTOR_POS;
             if (i == 0) { // X
             	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
@@ -856,7 +807,7 @@ void CO(uint8_t *args) {
             	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
                 HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
             }
-        } else { // Moving toward "Reverse" (increasing coord)
+        } else { // Moving toward "Reverse" (increasing coordinates)
             motors[i]->state = MOTOR_NEG;
             if (i == 0) { // X
             	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
@@ -875,35 +826,45 @@ void CO(uint8_t *args) {
         }
 
         // Enable Motor
-        if (i == 0) {
+        if (i == 0) { // X
         	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
         	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
             HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
             HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
-        } else if (i == 1) {
+        } else if (i == 1) { // Y
         	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
         	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
             HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
-        } else if (i == 2) {
+        } else if (i == 2) { // Z
         	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
         	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
             HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
         }
 
         // Set Ramping Variables
-        uint32_t dist = (diff < 0) ? -diff : diff;
-        motors[i]->steps = dist * 2;
-        motors[i]->total_steps = dist * 2;
-        motors[i]->active_window = (motors[i]->steps / 2 < RAMP_WINDOW) ? (motors[i]->steps / 2) : RAMP_WINDOW;
+        uint32_t dist = (diff < 0) ? -diff : diff; // check if the difference integer is negative, if so flips it to make it positive
+        motors[i]->steps = dist * 2; //
+        motors[i]->total_steps = dist * 2; //
+        motors[i]->active_window = (motors[i]->steps / 2 < RAMP_WINDOW) ? (motors[i]->steps / 2) : RAMP_WINDOW; /* active window variable checks
+        */
     }
+
+    if (retract_arm) {
+    	delay_us(1000);
+    	motors[2]->steps = curr_cords[2] * 2;
+    	motors[2]->steps = motors[2]->total_steps;
+    	motors[2]->active_window = (motors[2]->steps / 2 < RAMP_WINDOW) ? (motors[2]->steps / 2) : RAMP_WINDOW;
+
+    	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
+    	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
+    	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
+    	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
+    }
+
+
     osMutexRelease(homing_mutex);
-}
-void CA(uint8_t *args) {
-
-
 
 }
-
 
 
 
