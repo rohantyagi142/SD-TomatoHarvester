@@ -68,8 +68,8 @@ all: main-build
 main-build: team14sd.elf secondary-outputs
 
 # Tool invocations
-team14sd.elf team14sd.map: $(OBJS) $(USER_OBJS) /Users/hunterbrown/GitHub/SD2026/microcontroller/nucleo-h753zi/STM32H753ZITX_FLASH.ld makefile objects.list $(OPTIONAL_TOOL_DEPS)
-	arm-none-eabi-gcc -o "team14sd.elf" @"objects.list" $(USER_OBJS) $(LIBS) -mcpu=cortex-m7 -T"/Users/hunterbrown/GitHub/SD2026/microcontroller/nucleo-h753zi/STM32H753ZITX_FLASH.ld" --specs=nosys.specs -Wl,-Map="team14sd.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+team14sd.elf team14sd.map: $(OBJS) $(USER_OBJS) C:\SD\SD2025-14-Tomato-Harvester\microcontroller\nucleo-h753zi\STM32H753ZITX_FLASH.ld makefile objects.list $(OPTIONAL_TOOL_DEPS)
+	arm-none-eabi-gcc -o "team14sd.elf" @"objects.list" $(USER_OBJS) $(LIBS) -mcpu=cortex-m7 -T"C:\SD\SD2025-14-Tomato-Harvester\microcontroller\nucleo-h753zi\STM32H753ZITX_FLASH.ld" --specs=nosys.specs -Wl,-Map="team14sd.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
 	@echo 'Finished building target: $@'
 	@echo ' '
 

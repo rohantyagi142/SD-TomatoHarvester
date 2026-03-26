@@ -24,9 +24,7 @@
 #include "cmsis_os.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-extern void home_axis(AxisGPIO axis_gpio);
 void StartDefaultTask(void *argument);
-void StartHomeSequence(void *argument);
 void FreeRTOS_Init(void);
 /* Definitions for defaultTask */
 osThreadId_t defaultTaskHandle;
@@ -34,13 +32,6 @@ const osThreadAttr_t defaultTask_attributes = {
   .name = "defaultTask",
   .stack_size = 512 * 4,
   .priority = (osPriority_t) osPriorityHigh,
-};
-/* Definitions for HomeSequence */
-osThreadId_t HomeSequenceHandle;
-const osThreadAttr_t HomeSequence_attributes = {
-  .name = "HomeSequence",
-  .stack_size = 512 * 4,
-  .priority = (osPriority_t) osPriorityNormal,
 };
 /* USER CODE END Includes */
 
@@ -61,8 +52,6 @@ const osThreadAttr_t HomeSequence_attributes = {
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
-extern osMutexId_t homing_mutex;
-extern uint8_t homing_complete;
 extern osSemaphoreId_t usb_rx_semaphore;
 extern const AxisGPIO xh_axis;
 extern const AxisGPIO y_axis;
@@ -77,8 +66,6 @@ void FreeRTOS_Init(void) {
 	 osKernelInitialize();
 
 	  /* USER CODE BEGIN RTOS_MUTEX */
-	  /* add mutexes, ... */
-	  homing_mutex = osMutexNew(NULL);
 	  /* USER CODE END RTOS_MUTEX */
 
 	  /* USER CODE BEGIN RTOS_SEMAPHORES */
@@ -97,8 +84,6 @@ void FreeRTOS_Init(void) {
 	  /* Create the thread(s) */
 	  /* creation of defaultTask */
 	  defaultTaskHandle = osThreadNew(StartDefaultTask, NULL, &defaultTask_attributes);
-	  /* creation of HomeSequence */
-	  HomeSequenceHandle = osThreadNew(StartHomeSequence, NULL, &HomeSequence_attributes);
 	  /* USER CODE BEGIN RTOS_THREADS */
 	  /* add threads, ... */
 	  /* USER CODE END RTOS_THREADS */
@@ -140,46 +125,3 @@ void StartDefaultTask(void *argument)
   }
   /* USER CODE END 5 */
 }
-
-/* USER CODE BEGIN Header_StartHomeSequence */
-/**
-* @brief Function implementing the HomeSequence thread.
-* @param argument: Not used
-* @retval None
-*/
-/* USER CODE END Header_StartHomeSequence */
-void StartHomeSequence(void *argument)
-{
-    // If homing already done, suspend immediately (should never happen)
-	if (homing_complete) {
-		osThreadTerminate(NULL);  // Use the correct handle
-	}
-
-    // --- Take the mutex – no motor commands can run during homing ---
-    osMutexAcquire(homing_mutex, osWaitForever);
-
-    // --- Home X (using XH motor, as in your original code) ---
-    home_axis(xh_axis);
-
-    // --- Home Y ---
-    home_axis(y_axis);
-
-    // --- Home Z ---
-    home_axis(z_axis);
-
-    // --- Release mutex – homing is complete ---
-    osMutexRelease(homing_mutex);
-
-    homing_complete = 1;
-
-
-
-    // --- Suspend this thread forever – it never runs again ---
-    osThreadTerminate(NULL);   // or just return;
-
-    while(1) {
-            osDelay(1000);
-        }
-}
-/* USER CODE END Application */
-
