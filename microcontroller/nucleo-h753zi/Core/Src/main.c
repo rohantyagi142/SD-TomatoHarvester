@@ -735,7 +735,10 @@ void RZ(uint8_t *args) {
 }
 
 void HOME(uint8_t *args){
-
+  HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
 	// --- Home X ---
 	home_axis(xh_axis);
 
