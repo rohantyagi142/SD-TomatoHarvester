@@ -1,45 +1,108 @@
-from typing import Any
+#!/usr/bin/env python3
+
 import time
-import cv2
-import numpy as np
-from PIL import Image
-from inference import get_model
-import supervision as sv
+from serial import Serial
 import depthai as dai
+import numpy as np
+import math
+from depthai import MessageQueue, CameraBoardSocket, Pipeline, Device, CalibrationHandler, ADatatype, ImgFrame
+from depthai.node import Camera, StereoDepth, Sync
+import cv2
+from sshkeyboard import stop_listening, listen_keyboard
+from ultralytics import YOLO
+from ultralytics.engine.results import Results, Boxes
+from enum import Enum
+from threading import Thread
 
-if __name__ == "__main__":
+# Harvester state enumeration
+class HarvestState(Enum):
+    DISABLED = 0
+    IDLE = 1
+    TARGET_SELECTION = 2
+    EXECUTION = 3
+    
+    def __str__(self) -> str:
+        return {
+            "DISABLED": "Disabled",
+            "IDLE": "Idle",
+            "TARGET_SELECTION": "Select target",
+            "EXECUTION": "Harvesting"
+        }[self.name]
 
-    # load roboflow model
-    print("getting model from roboflow")
-    model = get_model(model_id="tomato-detection-6e2bq/5")
+# Global Constants
+ENABLE_MOVEMENT: bool = False
 
-    # Create trackers
-    print("Creating trackers and anatators")
-    tracker: sv.ByteTrack = sv.ByteTrack(
-        track_activation_threshold=0.5,
-        lost_track_buffer=60,
-        minimum_consecutive_frames=30,
-    )
+METERS_PER_STEP: int = 0.00619 / 1000
+X_STEP_MAX: int = 38500
+Y_STEP_MAX: int = 105000
+Z_STEP_MAX: int = 81500
 
-    # Connect to camera
-    print("Connecting to camera")
-    RGB_SOCKET = dai.CameraBoardSocket.CAM_A
-    LEFT_SOCKET = dai.CameraBoardSocket.CAM_B
-    RIGHT_SOCKET = dai.CameraBoardSocket.CAM_C
+def convert_A_from_C_to_G(point_A_in_C):
 
-    # Create Annotators
-    print("Creating annotators")
-    box_annotator: sv.BoxAnnotator = sv.BoxAnnotator(color_lookup=sv.ColorLookup.INDEX)
-    label_annotator: sv.LabelAnnotator = sv.LabelAnnotator(color_lookup=sv.ColorLookup.INDEX)
+    # Frame Gantry (base frame)
+    G_ORIGIN = np.array([0.0, 0.0, 0.0])
+    G_ROT_X = 0.0
+    G_ROT_Y = 0.0
+    G_ROT_Z = 0.0
 
-    pipeline = dai.Pipeline()
-    platform = pipeline.getDefaultDevice().getPlatform()
+    # Frame Camera relative to the origin
+    C_ORIGIN = np.array([0.067, 0.95, 0.43])
+    C_ROT_X = -38.0   # downward tilt about the X axis
+    C_ROT_Y = 0.0
+    C_ROT_Z = 0.0
 
-    camRgb = pipeline.create(dai.node.Camera).build(RGB_SOCKET)
-    left = pipeline.create(dai.node.Camera).build(LEFT_SOCKET)
-    right = pipeline.create(dai.node.Camera).build(RIGHT_SOCKET)
-    stereo = pipeline.create(dai.node.StereoDepth)
-    sync = pipeline.create(dai.node.Sync)
+    TRANSLATION = C_ORIGIN - G_ORIGIN
+
+    #Rotation matrix from C to Origin (This should likely never change)
+    #And once this has been done we should only be doing translations given the position of the gantry arm
+
+    rx = math.radians(C_ROT_X) #math.sin() expects radians so we convert the angle from degrees to radians
+    ry = math.radians(C_ROT_Y)
+    rz = math.radians(C_ROT_Z)
+
+    Rx = np.array([
+        [1, 0, 0],
+        [0, math.cos(rx), -math.sin(rx)],
+        [0, math.sin(rx),  math.cos(rx)]
+    ])
+
+    Ry = np.array([
+        [ math.cos(ry), 0, math.sin(ry)],
+        [0, 1, 0],
+        [-math.sin(ry), 0, math.cos(ry)]
+    ])
+
+    Rz = np.array([
+        [math.cos(rz), -math.sin(rz), 0],
+        [math.sin(rz),  math.cos(rz), 0],
+        [0, 0, 1]
+    ])
+
+    #Order matters
+    R_CG = Rz @ Ry @ Rx
+
+    p_C = np.array(point_A_in_C, dtype=float)
+
+    #Rotate by Rotation matrix R_CG, and then translate by the translation vector in XYZ from the Camera to the Gantry
+    p_G = R_CG @ p_C + TRANSLATION
+
+    return p_G
+
+
+# Setup coms with oak d camera
+def setup_camera() -> tuple[Pipeline, MessageQueue, Camera]: 
+    RGB_SOCKET: CameraBoardSocket = CameraBoardSocket.CAM_A
+    LEFT_SOCKET: CameraBoardSocket = CameraBoardSocket.CAM_B
+    RIGHT_SOCKET: CameraBoardSocket = CameraBoardSocket.CAM_C
+
+    pipeline: Pipeline = Pipeline()
+    # platform = pipeline.getDefaultDevice().getPlatform()
+
+    camRgb: Camera = pipeline.create(Camera).build(RGB_SOCKET)
+    left: Camera = pipeline.create(Camera).build(LEFT_SOCKET)
+    right: Camera = pipeline.create(Camera).build(RIGHT_SOCKET)
+    stereo = pipeline.create(StereoDepth)
+    sync = pipeline.create(Sync)
 
     stereo.setExtendedDisparity(True)
 
@@ -54,111 +117,155 @@ if __name__ == "__main__":
     stereo.depth.link(sync.inputs["depth_aligned"])
     rgbOut.link(stereo.inputAlignTo)
 
-    queue = sync.out.createOutputQueue()
+    queue: MessageQueue = sync.out.createOutputQueue()
 
-    # Create cv2 window
-    print("Creating cv2 window")
-    window_name: str = "tomato_harvester"
+    return (pipeline, queue, left)
+
+if __name__ == "__main__":
+
+    # Setup camera
+    print("Setting up camera")
+    pipeline: Pipeline
+    queue: MessageQueue
+    left: Camera
+    pipeline, queue, left = setup_camera()
+
+    # Load model
+    print("Loading YOLO model")
+    model: YOLO = YOLO("yolov8n.pt")
+    
+    # Setup opencv window
+    print("Setting up opencv")
+    window_name: str = "Tomato Harvester"
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(window_name, 1280, 720)
 
-    # Connect to device and start pipeline
-    print("Starting pipeline")
-    with pipeline:
+    # Define harvest state
+    state: HarvestState = HarvestState.IDLE
+    
+    # Start keyboard monitoring thread
+    print("Starting keyboard monitoring thread")
+    def on_release(key: str) -> None:
+        global state
+        if state == HarvestState.IDLE and key == "space":
+            stop_listening()
+            state = HarvestState.TARGET_SELECTION 
+    keyboard_thread_factory = lambda: Thread(
+        target=listen_keyboard,
+        kwargs={"on_release": on_release},
+        daemon=True,
+        )
+    keyboard_thread_factory().start()
+    
+
+    # Start pipeline and serial communication with stm
+    print("Starting pipeline and stm communication")
+    stm_serial: Serial
+    with (
+        pipeline,
+        Serial('/dev/ttyACM1', 115200, timeout=0.01) as stm_serial,
+    ):
         pipeline.start()
 
-        device = pipeline.getDefaultDevice()
-        calib = device.readCalibration()
+        print("Getting devices")
+        device: Device = pipeline.getDefaultDevice()
+        calib: CalibrationHandler = device.readCalibration()
 
-        last_time: float = time.time()
-        time_delta: float
-
-        # Main Loop
-        print("\nStarting tomato detection...")
-        print("-" * 50)
-
+        # Enter main loop
+        print("Entering main loop")
+        print("Press space to enter target mode. Type the number of a detection then press enter to path to it. When the path is complete the program will enter idle mode again.")
         while True:
 
-            print("Getting frame")
-            messageGroup = queue.get()
+            # Get RGB and depth frame from the camera
+            messageGroup: ADatatype = queue.get()
             assert isinstance(messageGroup, dai.MessageGroup)
-
             frameRgb = messageGroup["rgb"]
             frameDepth = messageGroup["depth_aligned"]
 
-            # # BGR → RGB
-            # rgb_frame: cv2.typing.MatLike = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            frame: np.ndarray = frameRgb.getCvFrame()
-            image: Image.Image = Image.fromarray(frame)
+            # Convert to cv frame and standardize depth
+            frame: ImgFrame = frameRgb.getCvFrame()
+            depthFrame: ImgFrame = frameDepth.getFrame()  # uint16, depth in millimeters
 
-            # Crop to square retaining original height, then downscale to 512x512
-            print("Scaling")
-            width: int
-            height: int
-            width, height = image.size
-            if width > height:
-                left: int = (width - height) // 2
-                image = image.crop((left, 0, left + height, height))
-            image = image.resize((512, 512))
+            result: Results = model(frame, verbose=False)[0]
+                
+            # Annotate image
+            if state != HarvestState.DISABLED and result.boxes is not None:
 
-            # Inference
-            print("Inferring")
-            results: Any = model.infer(image)[0]
-            detections: sv.Detections = sv.Detections.from_inference(results)
+                    # Filter results by confidence >25% and of the correct class
+                    real_detections: list[Boxes] = []
+                    box: Boxes
+                    for i, box in enumerate(result.boxes):
+                        class_id: int = int(box.cls[0])
+                        confidence: float = float(box.conf[0]) 
+                        
+                        if confidence > 0.25 and class_id == 0:
+                            real_detections.append((i, box))
+                    
+                    # Annotate each detection and print info about it
+                    print(f"Detected {len(real_detections)} tomatoes:")
+                    for idx, (i, box) in enumerate(real_detections):
 
-            # Update trackers
-            print("Update trackers")
-            detections = tracker.update_with_detections(detections)
+                        # Get box information
+                        x1: int
+                        y1: int
+                        x2: int
+                        y2: int
+                        x1, y1, x2, y2 = [int(coord) for coord in box.xyxy[0].tolist()]
+                        center: tuple[int, int] = (int(x1+x2)//2, int(y1+y2)//2)
 
-            # Create annotations
-            print("Annotating")
-            labels: list[str] = [f"#{id}" for id in detections.tracker_id]
-            annotated_frame = box_annotator.annotate(scene=image, detections=detections)
-            annotated_frame = label_annotator.annotate(
-                scene=annotated_frame,
-                detections=detections,
-                labels=labels,
-            )
+                        # Draw bounding box on frame
+                        cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                        cv2.circle(frame, center, 10, (0, 255, 0), 2)
+                        
+                        # Add label with confidence
+                        class_id: int = int(box.cls[0])
+                        confidence: float = float(box.conf[0])
+                        class_name: str = result.names[class_id] if result.names else f"Class_{class_id}"
+                        label: str = f"{str(idx)}: {confidence:.2f}"
+                        cv2.putText(frame, label, (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
 
-            # Print tomato locations and confidences if any persisting detections
-            time_delta = time.time() - last_time
-            last_time = time.time()
-            print(
-                f"🍅 Found {len(detections)} persisting tomato(s) in {time_delta} seconds:"
-            )
-            for i, (bbox, confidence) in enumerate(
-                zip(detections.xyxy, detections.confidence)
-            ):
-                x1, y1, x2, y2 = bbox
-                center_x = (x1 + x2) / 2
-                center_y = (y1 + y2) / 2
-                print(
-                    f"  Tomato {i+1}: Center({center_x:.1f}, {center_y:.1f}) | Confidence: {confidence:.2%}"
-                )
-            print("-" * 30)
+                        # Calculate depth at center of detection
+                        depth: float = depthFrame[center[0], center[1]] / 1000   # In meters
 
-            # RGB → BGR
-            annotated_np: np.ndarray = np.array(annotated_frame)
-            annotated_bgr: cv2.typing.MatLike = cv2.cvtColor(
-                annotated_np, cv2.COLOR_RGB2BGR
-            )
+                        # Translate center and depth coordinates to gantry frame coordinates
+                        center_to_gantry: tuple[int, int] = (center[0]/METERS_PER_STEP, center[1]/METERS_PER_STEP)
+                        coords_gantry: tuple[int, int, int] = convert_A_from_C_to_G([center_to_gantry[0], center_to_gantry[1], depth])
+                        
+                        # Print detection info
+                        print(f"  {idx+1}. {class_name}: depth = {depth:.2f}m | gantry_coords = {coords_gantry}")
+            
+            # Display next frame
+            if state != HarvestState.TARGET_SELECTION:
+                cv2.putText(img=frame, text=str(state), org=(0, 50), fontFace=cv2.FONT_HERSHEY_SIMPLEX, fontScale=1.5, color=(255, 255, 255), thickness=3)
+                cv2.imshow(window_name, frame)
+                cv2.waitKey(1)
 
-            # Add FPS overlay
-            fps: float = 1.0 / time_delta if time_delta > 0 else 0
-            cv2.putText(
-                annotated_bgr,
-                f"FPS: {fps:.1f}",
-                (10, 30),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                1,
-                (20, 20, 255),
-                2,
-            )
+            # Change state based on user inputs
+            if state == HarvestState.EXECUTION and stm_serial.in_waiting > 0:
+                response: str = stm_serial.readline().decode('utf-8').strip()
+                if response == "FIN":
+                    state = HarvestState.IDLE
+                    keyboard_thread_factory().start()
+                else:
+                    state = HarvestState.DISABLED
+                    print(f"Received non FIN response from STM: '{response}'")
 
-            # Display
-            print("Displaying frame")
-            cv2.imshow(window_name, frame)
-            cv2.waitKey(1)
+            elif state == HarvestState.TARGET_SELECTION:
+                usr_input: str = input("Send Command >>> ")
+                stm_serial.write(usr_input.encode())
 
-    # Cleanup
-    cv2.destroyAllWindows()
+                print("ACK Status: ", end="")
+                try:
+                    while not stm_serial.in_waiting:
+                        time.sleep(0.1)
+                except Exception as e:
+                    print("Failed")
+                    raise e
+
+                response: str = stm_serial.readline().decode('utf-8').strip()
+                if response == "ACK":
+                    print("Received")
+                    state = HarvestState.EXECUTION
+                else: 
+                    print("Failed")
+                    state = HarvestState.DISABLED
