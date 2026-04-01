@@ -36,3 +36,12 @@ fp-info-cache
 *.log
 *.raw
 .svg2shenzhen-cache
+
+# STM32 build artifacts
+Debug/
+*.o
+*.d
+*.su
+*.cyclo
+*.elf
+*.map

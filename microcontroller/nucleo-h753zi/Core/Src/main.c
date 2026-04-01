@@ -56,11 +56,6 @@ TIM_HandleTypeDef htim2; // Timer 2 - use for interrupts, specifically for the m
 // Timer 6 is used to increment the tick, as a time base for the system
 
 /* USER CODE BEGIN PV */
-
-uint8_t retract_arm = true;
-
-osMutexId_t homing_mutex;
-uint8_t homing_complete = false;
 osSemaphoreId_t usb_rx_semaphore;
 
 extern uint8_t RxBuffer[];
@@ -73,12 +68,13 @@ Command cmds[] = {
 	{"RY", RY},
 	{"FZ", FZ},
 	{"RZ", RZ},
+	{"HOME", HOME},
 	{"CO", CO},
 };
-// Motor struct containing the step variables and state of the each position's motor
-volatile Motor x = {0, MOTOR_IDLE};
-volatile Motor y = {0, MOTOR_IDLE};
-volatile Motor z = {0, MOTOR_IDLE};
+
+volatile Motor x = {0, 0, 0, MOTOR_IDLE};
+volatile Motor y = {0, 0, 0, MOTOR_IDLE};
+volatile Motor z = {0, 0, 0, MOTOR_IDLE};
 
 /* the GPIO pins and ports for each position
  * Note that there are two x axis (high and low) use to maintain position
@@ -168,9 +164,9 @@ void home_axis(AxisGPIO axis_gpio) {
 
 	// Home the axis
 	while(HAL_GPIO_ReadPin(axis_gpio.limit_port, axis_gpio.limit_pin) == GPIO_PIN_RESET) {
-		delay_us(200);
+		delay_us(80);
 		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_SET);
-		delay_us(200);
+		delay_us(80);
 		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_RESET);
 	}
 
@@ -179,9 +175,9 @@ void home_axis(AxisGPIO axis_gpio) {
 	// Move the axis to the middle of its range
 	HAL_GPIO_WritePin(axis_gpio.motor_dir_port, axis_gpio.motor_dir_pin, axis_gpio.extend_dir ? GPIO_PIN_SET : GPIO_PIN_RESET);
 	for(unsigned int i = 0; i < (axis_gpio.step_range >> 1); i++) {
-		delay_us(200);
+		delay_us(80);
 		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_SET);
-		delay_us(200);
+		delay_us(80);
 		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_RESET);
 	}
 
@@ -314,9 +310,9 @@ static void MX_TIM1_Init(void)
 
   /* USER CODE END TIM1_Init 1 */
   htim1.Instance = TIM1;
-  htim1.Init.Prescaler = 64;
+  htim1.Init.Prescaler = 63;
   htim1.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim1.Init.Period = 70;
+  htim1.Init.Period = 65535;
   htim1.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim1.Init.RepetitionCounter = 0;
   htim1.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
@@ -363,7 +359,7 @@ static void MX_TIM2_Init(void)
   htim2.Instance = TIM2;
   htim2.Init.Prescaler = 63;
   htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 70;
+  htim2.Init.Period = 60;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
@@ -573,7 +569,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             else if (rem < win) // Decelerate
                 current_arr = MAX_SPEED_ARR + ((MIN_SPEED_ARR - MAX_SPEED_ARR) * (win - rem) / win);
         }
-        if (current_arr < 10) current_arr = 10;   // prevent zero or too low
+        if (current_arr < 50) current_arr = 50;   // prevent zero or too low
         __HAL_TIM_SET_AUTORELOAD(&htim2, current_arr);
 
         // --- 2. X AXIS (XL & XH) ---
@@ -586,6 +582,9 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
                 HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
                 x.state = MOTOR_IDLE;
+                if ((y.state == MOTOR_IDLE) && (z.state == MOTOR_IDLE)){
+                	CDC_Transmit_FS((uint8_t*)"FIN\r\n", 5);
+                }
             }
         }
 
@@ -597,6 +596,9 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             } else {
                 // HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET); // Optional: keep enabled for holding torque
                 y.state = MOTOR_IDLE;
+                if ((x.state == MOTOR_IDLE) && (z.state == MOTOR_IDLE)){
+                	CDC_Transmit_FS((uint8_t*)"FIN\r\n", 5);
+                }
             }
         }
 
@@ -608,11 +610,17 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             } else {
                 HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
                 z.state = MOTOR_IDLE;
+                if ((x.state == MOTOR_IDLE) && (y.state == MOTOR_IDLE)){
+                	CDC_Transmit_FS((uint8_t*)"FIN\r\n", 5);
+                }
             }
         }
     }
 }
 void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
+
+	CDC_Transmit_FS((uint8_t*)"ACK\r\n", 5);
+	//CDC_Transmit_FS(RxBuffer, strlen((char*)RxBuffer));
 	if (RxLength < 64) {
 	        RxBuffer[RxLength] = '\0';
 	    } else {
@@ -621,7 +629,7 @@ void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
     RxBuffer[RxLength] = '\0';
 
     char *cmd = strtok((char*)RxBuffer, " ");
-    char *args = strtok(NULL, "");
+    char *args = strtok(NULL, "\n");
 
     // Safety: If no arguments provided, point to an empty string
     if (args == NULL) {
@@ -634,19 +642,10 @@ void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
             return;
         }
     }
-    if (strcmp(cmd, "ENABLE") == 0) {
-           	retract_arm = true;
-           	return;
-    } else if (strcmp(cmd, "DISABLE") == 0) {
-           	retract_arm = false;
-           	return;
-           }
 }
 
 
 void FX(uint8_t *args){
-	if (!homing_complete) return; // Ignore command if homing isn't done
-	osMutexAcquire(homing_mutex, osWaitForever);
     if (x.state != MOTOR_IDLE) x.state = MOTOR_IDLE;
     __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
     // Enable and Direction
@@ -663,12 +662,9 @@ void FX(uint8_t *args){
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
     x.state = MOTOR_POS;
-    osMutexRelease(homing_mutex);
 }
 
 void RX(uint8_t *args){
-	if (!homing_complete) return; // Ignore command if homing isn't done
-	osMutexAcquire(homing_mutex, osWaitForever);
     if (x.state != MOTOR_IDLE) x.state = MOTOR_IDLE;
     __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
     HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
@@ -683,17 +679,11 @@ void RX(uint8_t *args){
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
     x.state = MOTOR_NEG;
-    osMutexRelease(homing_mutex);
 }
 
 void FY(uint8_t *args) {
-	if (!homing_complete) return; // Ignore command if homing isn't done
-	if (osMutexAcquire(homing_mutex, 0) != osOK) {
-	        // Optional: Send "BUSY" via USB here
-	        return;
-	    }
     if (y.state != MOTOR_IDLE) y.state = MOTOR_IDLE;
-
+    __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
     HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
     y.steps = atoi((const char *) args) * 2;
@@ -702,16 +692,10 @@ void FY(uint8_t *args) {
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
     y.state = MOTOR_POS;
-    osMutexRelease(homing_mutex);
 }
 
 
 void RY(uint8_t *args) {
-	if (!homing_complete) return; // Ignore command if homing isn't done
-	if (osMutexAcquire(homing_mutex, 0) != osOK) {
-	        // Optional: Send "BUSY" via USB here
-	        return;
-	    }
     if (y.state != MOTOR_IDLE) y.state = MOTOR_IDLE;
     __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
     HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
@@ -722,15 +706,9 @@ void RY(uint8_t *args) {
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
     y.state = MOTOR_NEG;
-    osMutexRelease(homing_mutex);
 }
 
 void FZ(uint8_t *args) {
-	if (!homing_complete) return; // Ignore command if homing isn't done
-	if (osMutexAcquire(homing_mutex, 0) != osOK) {
-	        // Optional: Send "BUSY" via USB here
-	        return;
-	    }
     if (z.state != MOTOR_IDLE) z.state = MOTOR_IDLE;
     __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
     HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
@@ -741,15 +719,9 @@ void FZ(uint8_t *args) {
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
     z.state = MOTOR_POS;
-    osMutexRelease(homing_mutex);
 }
 
 void RZ(uint8_t *args) {
-	if (!homing_complete) return; // Ignore command if homing isn't done
-	if (osMutexAcquire(homing_mutex, 0) != osOK) {
-	        // Optional: Send "BUSY" via USB here
-	        return;
-	    }
     if (z.state != MOTOR_IDLE) z.state = MOTOR_IDLE;
     __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
     HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
@@ -760,16 +732,29 @@ void RZ(uint8_t *args) {
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
     z.state = MOTOR_NEG;
-    osMutexRelease(homing_mutex);
 }
 
+void HOME(uint8_t *args){
+  HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
+	// --- Home X ---
+	home_axis(xh_axis);
+
+	// --- Home Y ---
+	home_axis(y_axis);
+
+	// --- Home Z ---
+	home_axis(z_axis);
+	curr_cords[0] = 19250;
+	curr_cords[1] = 52500;
+	curr_cords[2] = 40750;
+
+	CDC_Transmit_FS((uint8_t*)"FIN\r\n", 5);
+}
 
 void CO(uint8_t *args) {
-	if (!homing_complete) return; // Ignore command if homing isn't done
-	if (osMutexAcquire(homing_mutex, 0) != osOK) {
-	        // Optional: Send "BUSY" via USB here
-	        return;
-	    }
     // 1. Parse arguments (Assumes format: "X Y Z")
     int32_t targets[3];
     char *token = strtok((char *)args, " ");
@@ -848,25 +833,9 @@ void CO(uint8_t *args) {
         motors[i]->active_window = (motors[i]->steps / 2 < RAMP_WINDOW) ? (motors[i]->steps / 2) : RAMP_WINDOW; /* active window variable checks
         */
     }
-
-    if (retract_arm) {
-    	delay_us(1000);
-    	motors[2]->steps = curr_cords[2] * 2;
-    	motors[2]->steps = motors[2]->total_steps;
-    	motors[2]->active_window = (motors[2]->steps / 2 < RAMP_WINDOW) ? (motors[2]->steps / 2) : RAMP_WINDOW;
-
-    	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
-    	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-    	HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
-    	HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
-    }
-
-
-    osMutexRelease(homing_mutex);
-
 }
 
-
+/* USER CODE END 4 */
 
 /**
   * @brief  Period elapsed callback in non blocking mode

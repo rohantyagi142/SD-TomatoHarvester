@@ -68,7 +68,6 @@ typedef struct  {
 	unsigned int extend_dir;  // Whichever GPIO direction moves the motor towards its associated limit switch.
 	uint16_t motor_step_pin;
 	GPIO_TypeDef* motor_step_port;
-
 	uint16_t limit_pin;
 	GPIO_TypeDef* limit_port;
 
@@ -99,6 +98,7 @@ void FY(uint8_t *args);
 void RY(uint8_t *args);
 void FZ(uint8_t *args);
 void RZ(uint8_t *args);
+void HOME(uint8_t *args);
 void CO(uint8_t *args);
 
 /* USER CODE END EFP */
@@ -150,7 +150,7 @@ void CO(uint8_t *args);
 #define YLED_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
-#define NUM_CMDS 7
+#define NUM_CMDS 8
 
 /* USER CODE END Private defines */
 
