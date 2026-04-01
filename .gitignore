@@ -45,3 +45,7 @@ Debug/
 *.cyclo
 *.elf
 *.map
+
+# Model-related
+*.deb
+*.pt
