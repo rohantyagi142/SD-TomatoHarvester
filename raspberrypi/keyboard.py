@@ -31,7 +31,7 @@ def main(stdscr):
         elif key == ord('x'):
             ser.write(b"FZ 1000\n") #81500
         elif key == ord(' '):
-            ser.write(b"CO 100 200 300\n")
+            ser.write(b"HOME \n")
         elif key == ord('q'):
             break
         if response:

@@ -13,7 +13,7 @@ time.sleep(2)  # give STM32 time to reset/enumerate
 try:
     while True:
         # Send a message to STM
-        message = "hello stm\n"
+        message = "HOME \n"
         ser.write(message.encode('utf-8'))
         print(f"Sent -> {message.strip()}")
 

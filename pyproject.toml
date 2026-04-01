@@ -10,10 +10,12 @@ package-mode = false
 python = ">=3.10.0,<3.12, !=3.9.0,!=3.9.1"
 pylint = "^4.0.4"
 depthai = "^3.3.0"
-torch = "^2.10.0"
+torch = {url = "https://github.com/ultralytics/assets/releases/download/v0.0.0/torch-2.10.0-cp310-cp310-linux_aarch64.whl"}
 ultralytics = "^8.4.19"
 pyserial = "^3.5"
 sshkeyboard = "^2.3.1"
+torchvision = {url = "https://github.com/ultralytics/assets/releases/download/v0.0.0/torchvision-0.25.0-cp310-cp310-linux_aarch64.whl"}
+onnxruntime-gpu = {url = "https://github.com/ultralytics/assets/releases/download/v0.0.0/onnxruntime_gpu-1.23.0-cp310-cp310-linux_aarch64.whl"}
 
 
 [build-system]
