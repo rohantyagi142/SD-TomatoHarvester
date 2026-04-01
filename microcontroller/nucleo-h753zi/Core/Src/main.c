@@ -149,41 +149,6 @@ extern void FreeRTOS_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-void delay_us(uint32_t us)
-{
-    uint32_t start = __HAL_TIM_GET_COUNTER(&htim1);
-    while((__HAL_TIM_GET_COUNTER(&htim1) - start) < us);
-}
-
-// This is a blocking function
-void home_axis(AxisGPIO axis_gpio) {
-
-	// Enable the motor and set the direction to the direction that moves the motor towards the limit switch
-	HAL_GPIO_WritePin(axis_gpio.motor_en_port, axis_gpio.motor_en_pin, GPIO_PIN_RESET);
-	HAL_GPIO_WritePin(axis_gpio.motor_dir_port, axis_gpio.motor_dir_pin, axis_gpio.extend_dir ? GPIO_PIN_RESET : GPIO_PIN_SET);
-
-	// Home the axis
-	while(HAL_GPIO_ReadPin(axis_gpio.limit_port, axis_gpio.limit_pin) == GPIO_PIN_RESET) {
-		delay_us(80);
-		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_SET);
-		delay_us(80);
-		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_RESET);
-	}
-
-	HAL_Delay(500);
-
-	// Move the axis to the middle of its range
-	HAL_GPIO_WritePin(axis_gpio.motor_dir_port, axis_gpio.motor_dir_pin, axis_gpio.extend_dir ? GPIO_PIN_SET : GPIO_PIN_RESET);
-	for(unsigned int i = 0; i < (axis_gpio.step_range >> 1); i++) {
-		delay_us(80);
-		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_SET);
-		delay_us(80);
-		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_RESET);
-	}
-
-	// Disable motor
-	HAL_GPIO_WritePin(axis_gpio.motor_en_port, axis_gpio.motor_en_pin, GPIO_PIN_SET);
-}
 /* USER CODE END 0 */
 
 /**
@@ -221,6 +186,8 @@ int main(void)
   /* USER CODE BEGIN 2 */
   HAL_TIM_Base_Start(&htim1);
   HAL_TIM_Base_Start_IT(&htim2);
+  uint8_t *args = 0;        //junk value
+  HOME(args);               //call home at beginning
 
   /* USER CODE END 2 */
 
@@ -594,7 +561,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
             if(y.steps-- > 0) {
                 if ((y.steps % 2) == 0) curr_cords[1] += (y.state == MOTOR_POS) ? -1 : 1;
             } else {
-                // HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET); // Optional: keep enabled for holding torque
+                // HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_SET); // Keep enabled for holding torque
                 y.state = MOTOR_IDLE;
                 if ((x.state == MOTOR_IDLE) && (z.state == MOTOR_IDLE)){
                 	CDC_Transmit_FS((uint8_t*)"FIN\r\n", 5);
@@ -617,10 +584,47 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         }
     }
 }
+
+void delay_us(uint32_t us)
+{
+    uint32_t start = __HAL_TIM_GET_COUNTER(&htim1);
+    while((__HAL_TIM_GET_COUNTER(&htim1) - start) < us);
+}
+
+// This is a blocking function
+void home_axis(AxisGPIO axis_gpio) {
+
+	// Enable the motor and set the direction to the direction that moves the motor towards the limit switch
+	HAL_GPIO_WritePin(axis_gpio.motor_en_port, axis_gpio.motor_en_pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(axis_gpio.motor_dir_port, axis_gpio.motor_dir_pin, axis_gpio.extend_dir ? GPIO_PIN_RESET : GPIO_PIN_SET);
+
+	// Home the axis
+	while(HAL_GPIO_ReadPin(axis_gpio.limit_port, axis_gpio.limit_pin) == GPIO_PIN_RESET) {
+		delay_us(80);
+		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_SET);
+		delay_us(80);
+		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_RESET);
+	}
+
+	HAL_Delay(500);
+
+	// Move the axis to the middle of its range
+	HAL_GPIO_WritePin(axis_gpio.motor_dir_port, axis_gpio.motor_dir_pin, axis_gpio.extend_dir ? GPIO_PIN_SET : GPIO_PIN_RESET);
+	for(unsigned int i = 0; i < (axis_gpio.step_range >> 1); i++) {
+		delay_us(80);
+		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_SET);
+		delay_us(80);
+		HAL_GPIO_WritePin(axis_gpio.motor_step_port, axis_gpio.motor_step_pin, GPIO_PIN_RESET);
+	}
+
+	// Disable motor; leave enabled for now due to reduced weight without grabber mounted
+	//HAL_GPIO_WritePin(axis_gpio.motor_en_port, axis_gpio.motor_en_pin, GPIO_PIN_SET);
+}
+
 void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
 
 	CDC_Transmit_FS((uint8_t*)"ACK\r\n", 5);
-	//CDC_Transmit_FS(RxBuffer, strlen((char*)RxBuffer));
+
 	if (RxLength < 64) {
 	        RxBuffer[RxLength] = '\0';
 	    } else {
@@ -774,7 +778,6 @@ void CO(uint8_t *args) {
         if (diff == 0) continue; // No movement needed for this axis
 
         // Determine Direction and set GPIO
-        // Note: Using your logic where POS = -1 to coordinates and NEG = +1
 
         if (diff < 0) { // Moving toward "Forward" (decreasing coordinates)
             motors[i]->state = MOTOR_POS;

@@ -49,8 +49,7 @@ typedef struct {
 typedef enum {
     MOTOR_IDLE,
     MOTOR_POS,
-    MOTOR_NEG,
-    MOTOR_HOMING
+    MOTOR_NEG
 } MotorState;
 
 typedef struct {
