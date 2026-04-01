@@ -51,16 +51,19 @@
 
 /* Private variables ---------------------------------------------------------*/
 
+
+uint8_t retract_arm = false;
+uint8_t new_command = false;
+
+
 TIM_HandleTypeDef htim1; // Timer 1 - use for delay_us and is the overall system timer
 TIM_HandleTypeDef htim2; // Timer 2 - use for interrupts, specifically for the motors
 // Timer 6 is used to increment the tick, as a time base for the system
 
 /* USER CODE BEGIN PV */
-osSemaphoreId_t usb_rx_semaphore;
 
 extern uint8_t RxBuffer[];
 extern uint32_t RxLength;
-extern volatile uint8_t dataReceived;
 Command cmds[] = {
 	{"FX", FX},
 	{"RX", RX},
@@ -70,6 +73,7 @@ Command cmds[] = {
 	{"RZ", RZ},
 	{"HOME", HOME},
 	{"CO", CO},
+	{"RETRACT", RETRACT}
 };
 
 volatile Motor x = {0, 0, 0, MOTOR_IDLE};
@@ -612,6 +616,23 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
                 z.state = MOTOR_IDLE;
                 if ((x.state == MOTOR_IDLE) && (y.state == MOTOR_IDLE)){
                 	CDC_Transmit_FS((uint8_t*)"FIN\r\n", 5);
+                	if (retract_arm && new_command) {
+                		CDC_Transmit_FS((uint8_t*)"RET\r\n", 5);
+                		delay_us(500);
+                	    HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
+
+                	    // Set direction for retraction (MOTOR_NEG -> increasing coordinates)
+                	    HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
+                		z.state = MOTOR_NEG;
+                		z.steps = curr_cords[2] * 2;
+                		z.total_steps = z.steps;
+                		z.active_window = (z.steps / 2 < RAMP_WINDOW) ? (z.steps / 2) : RAMP_WINDOW;
+
+                		new_command = false;
+                	} else {
+                		z.state = MOTOR_IDLE;
+                	}
+
                 }
             }
         }

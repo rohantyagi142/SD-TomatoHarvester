@@ -52,7 +52,7 @@ const osThreadAttr_t defaultTask_attributes = {
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
-extern osSemaphoreId_t usb_rx_semaphore;
+osSemaphoreId_t usb_rx_semaphore;
 extern const AxisGPIO xh_axis;
 extern const AxisGPIO y_axis;
 extern const AxisGPIO z_axis;
@@ -109,6 +109,9 @@ void FreeRTOS_Init(void) {
 /* USER CODE END Header_StartDefaultTask */
 void StartDefaultTask(void *argument)
 {
+
+	HOME((uint8_t*)"");
+
   /* init code for USB_DEVICE */
   /* USER CODE BEGIN 5 */
   /* Infinite loop */
