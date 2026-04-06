@@ -122,7 +122,7 @@ def draw_boxes(results, rgbFrame):
 
             if box.conf >= CONF:
 
-                numpyCoords = box.xyxy.cpu().numpy().flatten()
+                numpyCoords = box.xyxy.numpy().flatten()
 
                 x1 = numpyCoords[0]
                 y1 = numpyCoords[1]
@@ -153,6 +153,33 @@ def draw_boxes(results, rgbFrame):
 
     return tomatoes
 
+LIMIT = 3 #How many rings out do we search
+
+def adjacent_pixels(depthFrame, obj_cy, obj_cx):
+    """
+    A quick and dirty search algorithm given the depthFrame 2D Array giving depth for each pixel as well as the bbox center coords in X and Y (pixel values)
+
+    The algorithm DOES NOT remember points it has already checked, so it will check inner rings when the ring value increases. Scaling this search algorithm to search a wider range is as easy as increasing the LIMIT value, but the algorithm is very costly considering it does not remember previously checked points
+    """
+
+    #Check the center first, this is redundant but ensures we start with the best guess for the true object center of mass
+    if (depthFrame[int(obj_cy), int(obj_cx)] != 0)
+        return depthFrame[obj_cy, obj_cx]
+
+    #Determines how many rings out we search, this search does not keep track of previously checked points
+    for ring in range(0, LIMIT):
+        
+        #Expands the bounds of both for loops with each ring increment, -1 is inclusive which is why its used instead of -2
+        for x in range(-1 - ring, 2 + ring):
+
+            for y in range(-1 - ring, 2 + ring):
+
+                #Check the specific entry in the depthFrame with the pixel offsets and check if the reading is valid
+                if (depthFrame[int(obj_cy) + y, int(obj_cx) + x] != 0)
+                    return depthFrame[obj_cy + y, obj_cx + x]
+
+    return 0
+
 
 #END OF FUNCTION DEFINITIONS
 
@@ -169,22 +196,28 @@ with pipeline:
     cv2.resizeWindow(windowName, 1280, 720)
 
     messageGroup = queue.get()
-    assert isinstance(messageGroup, dai.MessageGroup)
+    assert isinstance(messageGroup, dai.MessageGroup) #If there is an issue with the DepthAI API on the camera end, this will force an error
 
-    rgbFrame = messageGroup["rgb"].getCvFrame()
-    depthFrame = messageGroup["depth_aligned"].getFrame()  #depth in millimeters
+    rgbFrame = messageGroup["rgb"].getCvFrame() #A frame from the RGB camera, used as an input for OpenCV and YOLO
+    depthFrame = messageGroup["depth_aligned"].getFrame()  #Product of the DepthAI API, a 2D array of unsigned integer values in mm showing depth corresponding to each pixel
 
     results = model(rgbFrame)
-    tomatoes = draw_boxes(results, rgbFrame) 
+    tomatoes = draw_boxes(results, rgbFrame) #tomatoes is a list of tuples, coordinate pairs
 
     for tomato in tomatoes:
 
+        #A "tomato" in this context is just a coordinate pair of a bbox center, (x,y)
         obj_cx = tomato[0]
         obj_cy = tomato[1]
 
-        centerDepth = depthFrame[int(obj_cy), int(obj_cx)]
-        Z = centerDepth / 1000.0
-        X = (obj_cx - CX) * Z / FX
+        centerDepth = adjacent_pixels(depthFrame, obj_cy, obj_cx) #Check nearby pixels within a range determined by LIMIT, returning 0 if there are no valid depth readings near the center
+
+        if centerDepth == 0:
+            print(f"Error reading depth for object centered at X:{obj_cx}px, Y:{obj_cy}px") 
+            continue
+
+        Z = centerDepth / 1000.0 #Convert the depth reading to meters
+        X = (obj_cx - CX) * Z / FX #Math to convert a pixel value to meters using the depth reading, camera intrinsics, and pixel values
         Y = -1 * (obj_cy - CY) * Z / FY #Inverted on purpose so the (-) sign actually corresponds with conventional up and down
 
         camera_coord = np.array([X, Y, Z])
