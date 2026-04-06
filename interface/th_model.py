@@ -93,7 +93,12 @@ class TH_Model:
 
             # If there is a new frame then run model, otherwise sleep for a bit
             if new_frame:
-                results: Results = self.model(frame[0], verbose=False)[0]
+                results: Results = self.model.track(
+                    source=frame[0],
+                    persist=True,
+                    conf=0.7,
+                    verbose=False,
+                )[0]
                 with self.lock:
                     self._new_frame = False
                     self._new_results_ready = True
