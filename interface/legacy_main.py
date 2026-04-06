@@ -135,7 +135,7 @@ if __name__ == "__main__":
 
     # Load model
     print("Loading YOLO model")
-    model: YOLO = YOLO("rohan.pt")
+    model: YOLO = YOLO("model_weights.pt")
     
     # Setup opencv window
     print("Setting up opencv")
