@@ -23,9 +23,15 @@ class HarvestState(Enum):
         }[self.name]
 
 class TH_Interface:
-        
+    """
+    Manages user interaction and calls functions according to users actions.
+    """
     
-    def start(self) -> None:
+    def __init__(self):
+        pass
+    
+    @staticmethod
+    def run() -> None:
         """
         Module run entry point. Runs the interface loop
         """
