@@ -5,7 +5,7 @@ import cv2
 import depthai as dai
 from ultralytics import YOLO
 import math
-import time
+import copy
 
 #Global Values
 
@@ -15,7 +15,7 @@ RGB_HEIGHT = 960
 STEREO_WIDTH = 640
 STEREO_HEIGHT = 400
 
-CONF = .7
+CONF = .3
 
 #Camera Intrinsics (RGB)
 
@@ -163,7 +163,7 @@ def adjacent_pixels(depthFrame, obj_cy, obj_cx):
     """
 
     #Check the center first, this is redundant but ensures we start with the best guess for the true object center of mass
-    if (depthFrame[int(obj_cy), int(obj_cx)] != 0)
+    if (depthFrame[int(obj_cy), int(obj_cx)] != 0):
         return depthFrame[obj_cy, obj_cx]
 
     #Determines how many rings out we search, this search does not keep track of previously checked points
@@ -175,10 +175,38 @@ def adjacent_pixels(depthFrame, obj_cy, obj_cx):
             for y in range(-1 - ring, 2 + ring):
 
                 #Check the specific entry in the depthFrame with the pixel offsets and check if the reading is valid
-                if (depthFrame[int(obj_cy) + y, int(obj_cx) + x] != 0)
+                if (depthFrame[int(obj_cy) + y, int(obj_cx) + x] != 0):
                     return depthFrame[obj_cy + y, obj_cx + x]
 
     return 0
+
+def path_planner(coordinateArray):
+    """
+    Path planning algorithm, takes in a list of coordinates, and returns a list of coordinates sorted such that the first point is closest to a starting point,
+    and then the second point is the closest one to the first point of the sorted list
+    """
+
+    sortingList = copy.deepcopy(coordinateArray) #Deep copy the coordinate array, sortingList will have elements deleted from it
+    solution = [] #Points will be appended as they are compared against a reference, starting from the origin
+    referencePoint = np.array([0,0,0])
+        
+    while sortingList: #Looping until the sortingList has been emptied, which shows we have acconted for each coordinate
+        runningMin = 0
+        minimumIndex = 0
+
+        for i in range(len(sortingList)): #Loop through the remaining sortingList
+            distance = np.linalg.norm(referencePoint - sortingList[i])
+
+            if (distance < runningMin or runningMin == 0): #Is the newly calculated distance value the minimum, or is this first iteration of this for loop (min = 0)?
+                minimumIndex = i 
+                runningMin = distance 
+
+        referencePoint = sortingList[minimumIndex] #New reference point is the point that is being added to solutions and removed from the sorting list
+
+        solution.append(referencePoint)
+        del sortingList[minimumIndex]
+
+    return solution
 
 
 #END OF FUNCTION DEFINITIONS
@@ -204,6 +232,8 @@ with pipeline:
     results = model(rgbFrame)
     tomatoes = draw_boxes(results, rgbFrame) #tomatoes is a list of tuples, coordinate pairs
 
+    unsortedCoords = []
+
     for tomato in tomatoes:
 
         #A "tomato" in this context is just a coordinate pair of a bbox center, (x,y)
@@ -223,6 +253,8 @@ with pipeline:
         camera_coord = np.array([X, Y, Z])
         gantry_coord = convert_A_from_C_to_G(camera_coord)
 
+        unsortedCoords.append(gantry_coord)
+
         label = f"X={gantry_coord[0]:.2f}m,Y={gantry_coord[1]:.2f}m,Z:{gantry_coord[2]:.2f} m"
 
         cv2.putText(
@@ -234,6 +266,10 @@ with pipeline:
             (0, 255, 0),
             2,
         )
+
+    sortedCoords = path_planner(unsortedCoords)
+    print(f"Sorted: {sortedCoords}")
+     #TODO: Actually test the planner code with IDs
 
     cv2.imshow(windowName, rgbFrame)
     cv2.waitKey(0)
