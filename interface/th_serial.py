@@ -9,10 +9,10 @@ class TH_Serial:
     def __init__(self, port: str, baudrate: int = 115200):
         self.port: str = port 
         self.baudrate: int = baudrate
-        self.serial_conn: Serial = Serial(self.port, self.baudrate, timeout=1)
+        self.serial_conn: Optional[Serial] = None
 
     def __enter__(self) -> TH_Serial:
-        self.serial_conn.open()
+        self.serial_conn = Serial(self.port, self.baudrate, timeout=1)
         return self
 
     def __exit__(
@@ -23,7 +23,7 @@ class TH_Serial:
     ) -> None:
         self.serial_conn.close()
 
-    def send_await_response(self, msg: str) -> bool:
+    def send(self, msg: str) -> bool:
         """
         Sends a command and blocks until the ACK response is received.
         :returns: True if the port is writable and the command was sent, false otherwise.
@@ -32,7 +32,10 @@ class TH_Serial:
             return False
         
         self.serial_conn.write(msg.encode())
+        return True
         
+
+    def await_ack(self) -> bool:
         try:
             while not self.serial_conn.in_waiting:
                 sleep(0.1)

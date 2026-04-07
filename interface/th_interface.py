@@ -1,9 +1,12 @@
 from enum import Enum
+from ultralytics.engine.results import Results
 from interface.th_serial import TH_Serial
-from ultralytics.engine.results import Results, Boxes
 from interface.th_cam import TH_Cam
 from interface.th_visuals import TH_Visuals
 from interface.th_model import TH_Model
+from threading import Thread, Event, Lock
+from types import TracebackType
+from typing import Optional, Type
 from time import sleep
 import numpy as np
 
@@ -27,52 +30,106 @@ class TH_Interface:
     Manages user interaction and calls functions according to users actions.
     """
     
-    def __init__(self):
-        pass
+    def __init__(
+        self,
+        visual: TH_Visuals,
+        cam: TH_Cam,
+        model: TH_Model,
+        serial: TH_Serial,
+    ):
+        # Resource variables
+        self.visual: TH_Visuals = visual 
+        self.cam: TH_Cam = cam
+        self.model: TH_Model = model
+        self.serial: TH_Serial = serial
+
+        # Threading instance variables
+        self.run: Event = Event()
+        self.lock: Lock = Lock()
+
+        self._latest_input: Optional[str] = None
+        self._enable_input: bool = False
+        
+    def start_input_thread(self) -> None:
+        print("Starting controller thread")
+        Thread(target=self.input_loop, daemon=True).start()
+
+    def input_loop(self) -> None:
+        """
+        Main thread enters this section to block for user input and handle keyboard interrupt safely
+        """
+        while True:
+            with self.lock:
+                en: bool = self._enable_input
+            if not en:
+                sleep(0.1)
+                continue
+            
+            raw_input: str = input(">>> ")
+            if raw_input == "exit":
+                self.run.clear()
+                return
+
+            with self.lock:
+                self._latest_input = raw_input
+                self._enable_input = False
     
-    @staticmethod
-    def run() -> None:
+    def get_input(self) -> Optional[str]:
+        with self.lock:
+            raw_input: str = self._latest_input
+            self._latest_input = None
+            return raw_input
+
+    def enable_next_input(self) -> None:
+        with self.lock:
+            self._enable_input = True
+    
+    def controller_loop(self) -> None:
         """
-        Module run entry point. Runs the interface loop
+        Thread that coordinates other resources
         """
-        # Request and initialize resources
-        visual: TH_Visuals
-        cam: TH_Cam
-        serial_con: TH_Serial
-        model: TH_Model
-        with (
-            TH_Visuals("Tomato Harvester") as visual,
-            TH_Cam() as cam,
-            TH_Model("interface/model_weights.pt") as model,
-            # TH_Serial("/def/ttyACM1") as serial_con,
-        ):
+        self.run.set()
 
-            # Define variables for later use
-            frames: tuple[np.ndarray, np.ndarray]
-            rgb_frame: np.ndarray
-            depth_frame: np.ndarray
-            results: Results
+        # Define variables for later use
+        frames: tuple[np.ndarray, np.ndarray]
+        rgb_frame: np.ndarray
+        depth_frame: np.ndarray
+        results: Results
 
-            # Pass the first frame to the model so it can start running
-            model.set_input_frame(cam.get_frame())
+        # Pass the first frame to the model so it can start running
+        self.model.set_input_frame(self.cam.get_frame())
 
-            # Main loop
-            print("Entering interface loop")
-            while True:
-                
-                # If the model does not have new results, sleep then check again
-                if not model.new_results():
-                    sleep(0.1)
-                    continue
+        # Main loop
+        print("Entering interface loop")
+        self.enable_next_input()
+        while self.run.is_set():
+            
+            # Manage model and visuals
+            if self.model.new_results():
 
                 # Get the next frame and pass it to the model
-                model.set_input_frame(cam.get_frame())
-
+                self.model.set_input_frame(self.cam.get_frame())
+                
                 # Get results
-                frames, results = model.get_results()
+                frames, results = self.model.get_results()
                 rgb_frame, depth_frame = frames
                 
                 # Show the new frame
-                visual.show_frame(results.plot())
+                self.visual.show_frame(results.plot())
 
-                sleep(0.1)
+            # Parse user input and update state machine
+            usr_input: Optional[str] = self.get_input()
+
+            if usr_input is not None:
+                if usr_input == "ping":
+                    print("Pong")
+                    self.enable_next_input()
+
+                if usr_input == "home":
+                    self.serial.send("HOME ")
+                    print("Waiting for ack")
+                    self.serial.await_ack()
+                    print("Got ack")
+                    self.enable_next_input()
+
+            sleep(0.1)

@@ -5,8 +5,7 @@ import time
 ser: Serial
 with Serial('/dev/ttyACM1', 115200, timeout=0.01) as ser:
 
-    ser.write(f"CO 0 0 0".encode("utf-8"))
-    # ser.write(f"CA".encode("utf-8"))
+    ser.write("HOME ".encode("utf-8"))
 
     # Wait for and read serial response
     while not ser.in_waiting:
