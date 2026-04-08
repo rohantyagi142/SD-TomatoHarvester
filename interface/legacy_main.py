@@ -166,7 +166,7 @@ if __name__ == "__main__":
     stm_serial: Serial
     with (
         pipeline,
-        Serial('/dev/ttyACM2', 115200, timeout=0.01) as stm_serial,
+        Serial('/dev/ttyACM1', 115200, timeout=0.01) as stm_serial,
     ):
         pipeline.start()
 

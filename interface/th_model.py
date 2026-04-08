@@ -1,12 +1,14 @@
 from __future__ import annotations
-from ultralytics import YOLO
-from ultralytics.engine.results import Results, Boxes
 from types import TracebackType
 from typing import Optional, Type
-from pathlib import Path
 from threading import Thread, Lock, Event
-import numpy as np
 from time import sleep
+from interface.th_geometry import CX, CY, FX, FY
+from ultralytics import YOLO
+from ultralytics.engine.results import Results
+from pathlib import Path
+import numpy as np
+from torch import Tensor
 
 class TH_Model:
     """
@@ -106,3 +108,51 @@ class TH_Model:
                     self._output_results = results
             else:
                 sleep(0.1)
+
+    @staticmethod
+    def adjacent_pixels(depth_frame, obj_cy, obj_cx):
+        """
+        A quick and dirty search algorithm given the depthFrame 2D Array giving depth for each pixel as well as the bbox center coords in X and Y (pixel values)
+
+        The algorithm DOES NOT remember points it has already checked, so it will check inner rings when the ring value increases. Scaling this search algorithm to search a wider range is as easy as increasing the LIMIT value, but the algorithm is very costly considering it does not remember previously checked points
+        """
+
+        #Check the center first, this is redundant but ensures we start with the best guess for the true object center of mass
+        if (depth_frame[int(obj_cy), int(obj_cx)] != 0):
+            return depth_frame[obj_cy, obj_cx]
+
+        #Determines how many rings out we search, this search does not keep track of previously checked points
+        for ring in range(0, LIMIT):
+            
+            #Expands the bounds of both for loops with each ring increment, -1 is inclusive which is why its used instead of -2
+            for x in range(-1 - ring, 2 + ring):
+
+                for y in range(-1 - ring, 2 + ring):
+
+                    #Check the specific entry in the depthFrame with the pixel offsets and check if the reading is valid
+                    if (depth_frame[int(obj_cy) + y, int(obj_cx) + x] != 0):
+                        return depth_frame[obj_cy + y, obj_cx + x]
+
+        return 0
+
+    @staticmethod
+    def get_coords(depth_frame: np.ndarray, results: Results) -> tuple[np.ndarray, np.ndarray]:
+        id_list: list[int] = []
+        coords_list: list[tuple[float, float, float]] = []
+
+        tomato_id: int
+        xywh: np.ndarrauy
+        for tomato_id, xywh in zip(results.boxes.id, (x.numpy() for x in results.boxes.xywh)):
+            id_list.append(int(tomato_id))
+            
+            # Calculate depth at center of detection
+            depth: float = depth_frame[int(xywh[0]), int(xywh[1])] / 1000   # In meters
+
+            # Translate center and depth coordinates to gantry frame coordinates
+            coords_list.append((
+                (xywh[0] - CX) * depth / FX,
+                -1 * (xywh[1] - CY) * depth / FY, #Inverted on purpose so the (-) sign actually corresponds with conventional up and down 
+                depth,
+            ))
+
+        return (np.asarray(id_list), np.array(coords_list))

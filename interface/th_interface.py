@@ -22,7 +22,7 @@ class HarvestState(Enum):
             "DISABLED": "Disabled",
             "IDLE": "Idle",
             "TARGET_SELECTION": "Select target",
-            "EXECUTION": "Harvesting"
+            "EXECUTION": "Working"
         }[self.name]
 
 class TH_Interface:
@@ -94,7 +94,9 @@ class TH_Interface:
         frames: tuple[np.ndarray, np.ndarray]
         rgb_frame: np.ndarray
         depth_frame: np.ndarray
-        results: Results
+        results: Optional[Results] = None
+
+        state: HarvestState = HarvestState.IDLE
 
         # Pass the first frame to the model so it can start running
         self.model.set_input_frame(self.cam.get_frame())
@@ -113,18 +115,18 @@ class TH_Interface:
                 # Get results
                 frames, results = self.model.get_results()
                 rgb_frame, depth_frame = frames
-                
-                # Show the new frame
-                self.visual.show_frame(results.plot())
 
             # Parse user input and update state machine
             usr_input: Optional[str] = self.get_input()
-
             if usr_input is not None:
-                if usr_input == "ping":
+                tokens: list[str] = usr_input.split()
+                
+                # Ping command
+                if tokens[0] == "ping":
                     print("Pong")
                     self.enable_next_input()
 
+                # Home command
                 if usr_input == "home":
                     self.serial.send("HOME ")
                     print("Waiting for ack")
@@ -132,4 +134,36 @@ class TH_Interface:
                     print("Got ack")
                     self.enable_next_input()
 
+                # List tomatoes command
+                if tokens[0] == "ls":
+                    if not results:
+                        print("Model has not produced any results yet")
+                    else:
+                        id_list: np.ndarray
+                        coords_list: np.ndarray
+                        id_list, coords_list = TH_Model.get_coords(depth_frame, results)
+                        for tomato_id, center in zip(id_list, coords_list):
+                            print(f"Tomato {tomato_id:<2} | {center[0]:<10.3f}{center[1]:<10.3f}{center[2]:<10.3f}")
+                    self.enable_next_input()
+
+                # Go to single tomato command
+                if tokens[0] == "pick" and tokens[1].isdigit():
+                    target_id: int = int(tokens[1])
+                    if target_id in results.boxes.id:
+                        print("Moving to tomato")
+                    else:
+                        print(f"Tomato with id {target_id} not found.")
+
+                # Automatic picking
+                if tokens[0] == "pick" and tokens[1] == "all":
+                    print("To be implmeneted")
+                    self.enable_next_input()
+
+            # Show the the next frame, then sleep
+            if results:
+                self.visual.show_frame(results.plot(
+                    line_width=2,
+                    conf=False,
+                    probs=False,
+                ))
             sleep(0.1)

@@ -1,29 +1,27 @@
 import serial
 import time
 
-# Change this to match your STM's serial device
-# You can check with: ls /dev/ttyACM*
-SERIAL_PORT = '/dev/ttyACM0'
-BAUD_RATE = 115200  # USB CDC ignores baud rate but keep it defined
+SERIAL_PORT = '/dev/ttyACM1'
+BAUD_RATE = 115200
 
-# Open serial connection
-ser = serial.Serial(SERIAL_PORT, BAUD_RATE, timeout=1)
-time.sleep(2)  # give STM32 time to reset/enumerate
+ser = serial.Serial(SERIAL_PORT, BAUD_RATE, timeout=0.2)
+time.sleep(2)
 
 try:
     while True:
-        # Send a message to STM
-        message = "CO 20 30 40 \n"
+        message = "CORDS \r\n"
         ser.write(message.encode('utf-8'))
         print(f"Sent -> {message.strip()}")
 
-        # Read any reply from STM
-        response = ser.readline().decode('utf-8').strip()
-        if response:
-            print(f"Received <- {response}")
+        # Read multiple responses
+        start_time = time.time()
+        while time.time() - start_time < 2:  # listen for 2 seconds
+            if ser.in_waiting > 0:
+                response = ser.readline().decode('utf-8', errors='ignore').strip()
+                if response:
+                    print(f"Received <- {response}")
 
-        break
-        time.sleep(1)  # wait a second before next send
+        time.sleep(1)
 
 except KeyboardInterrupt:
     print("\nExiting...")
