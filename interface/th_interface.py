@@ -98,6 +98,7 @@ class TH_Interface:
         rgb_frame: np.ndarray
         depth_frame: np.ndarray
         results: Optional[Results] = None
+        prev_serial_busy: bool = False
 
         state: HarvestState = HarvestState.IDLE
 
@@ -130,8 +131,13 @@ class TH_Interface:
                     self.enable_next_input()
 
                 # Home command
-                if usr_input == "home":
+                if tokens[0] == "home":
                     self.serial.home()
+
+                # Execute sequence of raw commands
+                if tokens[0] == "execute":
+                    cmd_list: list[str] = eval(" ".join(tokens[1:]))
+                    self.serial.execute_cmds(cmd_list)
 
                 # List tomatoes command
                 if tokens[0] == "ls":
@@ -141,11 +147,11 @@ class TH_Interface:
                         id_list: np.ndarray
                         coords_list: np.ndarray
                         id_list, coords_list = TH_Model.get_coords(depth_frame, results)
-                        print(f"{'Tomato':<10}{'X cam m':<10}{'Y cam m':<10}{'Z cam m':<10}{'X gan m':<10}{'Y gan m':10}{'Z gan m':<10}{'X gan step':<12}{'Y gan step':<12}{'Z gan step':<12}")
+                        print(f"{'Tomato':<10} | {'X cam m':<10}{'Y cam m':<10}{'Z cam m':<10} | {'X gan m':<10}{'Y gan m':10}{'Z gan m':<10} | {'X gan step':<12}{'Y gan step':<12}{'Z gan step':<12}")
                         for tomato_id, center in zip(id_list, coords_list):
                             coords_gantry_metric: np.ndarray = TH_Geometry.convert_A_from_C_to_G(center)
                             coords_gantry_steps: np.ndarray = TH_Geometry.coords_gantry_m_to_steps(coords_gantry_metric) 
-                            print(f"{tomato_id:<10}{center[0]:<10.3f}{center[1]:<10.3f}{center[2]:<10.3f}{coords_gantry_metric[0]:<10.3f}{coords_gantry_metric[1]:<10.3f}{coords_gantry_metric[2]:<10.3f}{coords_gantry_steps[0]:<12}{coords_gantry_steps[1]:<12}{coords_gantry_steps[2]:<12}")
+                            print(f"{tomato_id:<10} | {center[0]:<10.3f}{center[1]:<10.3f}{center[2]:<10.3f} | {coords_gantry_metric[0]:<10.3f}{coords_gantry_metric[1]:<10.3f}{coords_gantry_metric[2]:<10.3f} | {coords_gantry_steps[0]:<12}{coords_gantry_steps[1]:<12}{coords_gantry_steps[2]:<12}")
                     self.enable_next_input()
 
                 # Move to coordinates
@@ -185,9 +191,9 @@ class TH_Interface:
                     self.enable_next_input()
 
             # Enable input again if ACK is received
-            if self.serial.fin_received():
-                print("Received ACK")
+            if not self.serial.is_busy() and prev_serial_busy:
                 self.enable_next_input()
+            prev_serial_busy = self.serial.is_busy()
 
             # Show the the next frame, then sleep
             if results:
