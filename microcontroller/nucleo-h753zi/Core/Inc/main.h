@@ -44,7 +44,6 @@ typedef struct {
 } Command;
 
 
-
 /* USER CODE BEGIN PTD */
 typedef enum {
     MOTOR_IDLE,
@@ -59,19 +58,6 @@ typedef struct {
     MotorState state;
 } Motor;
 
-typedef struct  {
-	uint16_t motor_en_pin;
-	GPIO_TypeDef* motor_en_port;
-	uint16_t motor_dir_pin;
-	GPIO_TypeDef* motor_dir_port;
-	unsigned int extend_dir;  // Whichever GPIO direction moves the motor towards its associated limit switch.
-	uint16_t motor_step_pin;
-	GPIO_TypeDef* motor_step_port;
-	uint16_t limit_pin;
-	GPIO_TypeDef* limit_port;
-
-	unsigned long int step_range;  // Range of motor in steps
-} AxisGPIO;
 /* USER CODE END PTD */
 /* USER CODE END ET */
 
