@@ -16,8 +16,9 @@ class TH_Model:
     If multiple result requests are made before the model can run again, the latest results are returned.
     """
     
-    def __init__(self, weights_file: Path):
+    def __init__(self, weights_file: Path, conf: float = 0.7):
         self.weights_file: Path = weights_file
+        self.conf: float = conf
         self.model: YOLO = YOLO(self.weights_file)
 
         # Threading instance variables
@@ -98,7 +99,7 @@ class TH_Model:
                 results: Results = self.model.track(
                     source=frame[0],
                     persist=True,
-                    conf=0.7,
+                    conf=self.conf,
                     verbose=False,
                 )[0]
                 with self.lock:

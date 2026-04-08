@@ -1,4 +1,5 @@
 import numpy as np
+import copy
 import math
 
 
@@ -65,3 +66,31 @@ class TH_Geometry:
     @staticmethod
     def coords_gantry_m_to_steps(coords: np.ndarray) -> list[int]:
         return list(int(x / METERS_PER_STEP) for x in coords)
+
+    @staticmethod
+    def path_planner(coordinateArray):
+
+        sortingList = copy.deepcopy(coordinateArray)
+        solution = []
+        referencePoint = np.array([0,0,0])
+            
+        while sortingList:    
+            runningMin = 0
+            minimumIndex = 0
+            print(f"Reference Point is {referencePoint}")
+            for i in range(len(sortingList)):
+
+                distance = np.linalg.norm(referencePoint - sortingList[i])
+                print(f"Referencing {referencePoint}, and measuring against {sortingList[i]}. Distance = {distance}, Current Minimum = {runningMin}")
+
+                if (distance < runningMin or runningMin == 0):
+                    minimumIndex = i
+                    runningMin = distance
+
+            referencePoint = sortingList[minimumIndex]
+
+            print(f"Appending {referencePoint} to the solution")
+            solution.append(referencePoint)
+            del sortingList[minimumIndex]
+
+        return solution

@@ -130,6 +130,15 @@ class TH_Interface:
                     print("Pong")
                     self.enable_next_input()
 
+                # Conf command
+                if tokens[0] == "conf":
+                    if len(tokens) == 1:
+                        print(f"Current model confidence threshold = {self.model.conf}")
+                    else:
+                        self.model.conf = float(tokens[1])
+                        print(f"Set model confidence threshold to {float(tokens[1])}")
+                    self.enable_next_input()
+
                 # Home command
                 if tokens[0] == "home":
                     self.serial.home()
@@ -187,8 +196,33 @@ class TH_Interface:
 
                 # Automatic picking
                 if tokens[0] == "pick" and tokens[1] == "all":
-                    print("To be implmeneted")
-                    self.enable_next_input()
+
+                    # Get the list of tomato centers in gantry step coords
+                    id_list: np.ndarray
+                    coords_list: np.ndarray
+                    id_list, coords_list = TH_Model.get_coords(depth_frame, results)
+                    coords_list = list(
+                       np.array(TH_Geometry.coords_gantry_m_to_steps(TH_Geometry.convert_A_from_C_to_G(c)))
+                       for c in coords_list
+                    )
+
+                    # Plan
+                    coords_list = TH_Geometry.path_planner(coords_list)
+                    print(coords_list)
+
+                    # Assemble route 
+                    route_list: list[np.ndarray] = []
+                    tomato: np.ndarray
+                    for tomato in coords_list:
+                        route_list.append(tomato + np.array([0, 0, -20000]))
+                        route_list.append(tomato + np.array([0, 0, -5000]))
+                        route_list.append(tomato + np.array([0, 0, -20000]))
+                    route_list.append(route_list[-1] + np.array([0, 0, 1000-route_list[-1][2]]))
+
+                    # Execute commands
+                    self.serial.execute_cmds(
+                        list(f"CO {target[0]} {target[1]} {target[2]}" for target in route_list)
+                    )
 
             # Enable input again if ACK is received
             if not self.serial.is_busy() and prev_serial_busy:
