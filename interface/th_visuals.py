@@ -6,7 +6,7 @@ import numpy as np
 
 class TH_Visuals:
     
-    def __init__(self, window_name: str, win_x: int = 1280, win_y: int = 720):
+    def __init__(self, window_name: str, win_x: int = 900, win_y: int = 700):
         self.window_name: str = window_name
         self.win_x: int = win_x
         self.win_y: int = win_y

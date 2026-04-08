@@ -4,10 +4,12 @@ from interface.th_serial import TH_Serial
 from interface.th_cam import TH_Cam
 from interface.th_visuals import TH_Visuals
 from interface.th_model import TH_Model
+from interface.th_geometry import TH_Geometry
 from threading import Thread, Event, Lock
 from types import TracebackType
 from typing import Optional, Type
 from time import sleep
+from torch import Tensor
 import numpy as np
 
 # Harvester state enumeration
@@ -128,11 +130,7 @@ class TH_Interface:
 
                 # Home command
                 if usr_input == "home":
-                    self.serial.send("HOME ")
-                    print("Waiting for ack")
-                    self.serial.await_ack()
-                    print("Got ack")
-                    self.enable_next_input()
+                    self.serial.home()
 
                 # List tomatoes command
                 if tokens[0] == "ls":
@@ -142,22 +140,53 @@ class TH_Interface:
                         id_list: np.ndarray
                         coords_list: np.ndarray
                         id_list, coords_list = TH_Model.get_coords(depth_frame, results)
+                        print(f"{'Tomato':<10}{'X cam m':<10}{'Y cam m':<10}{'Z cam m':<10}{'X gan m':<10}{'Y gan m':10}{'Z gan m':<10}{'X gan step':<12}{'Y gan step':<12}{'Z gan step':<12}")
                         for tomato_id, center in zip(id_list, coords_list):
-                            print(f"Tomato {tomato_id:<2} | {center[0]:<10.3f}{center[1]:<10.3f}{center[2]:<10.3f}")
+                            coords_gantry_metric: np.ndarray = TH_Geometry.convert_A_from_C_to_G(center)
+                            coords_gantry_steps: np.ndarray = TH_Geometry.coords_gantry_m_to_steps(coords_gantry_metric) 
+                            print(f"{tomato_id:<10}{center[0]:<10.3f}{center[1]:<10.3f}{center[2]:<10.3f}{coords_gantry_metric[0]:<10.3f}{coords_gantry_metric[1]:<10.3f}{coords_gantry_metric[2]:<10.3f}{coords_gantry_steps[0]:<12}{coords_gantry_steps[1]:<12}{coords_gantry_steps[2]:<12}")
                     self.enable_next_input()
+
+                # Move to coordinates
+                if tokens[0] == "move":
+                    if not self.serial.move(int(tokens[1]), int(tokens[2]), int(tokens[3])):
+                        print("An input is out of bounds, cannot move.")
+                        self.enable_next_input()
 
                 # Go to single tomato command
                 if tokens[0] == "pick" and tokens[1].isdigit():
                     target_id: int = int(tokens[1])
-                    if target_id in results.boxes.id:
-                        print("Moving to tomato")
+
+                    id_list: np.ndarray
+                    coords_list: np.ndarray
+                    id_list, coords_list = TH_Model.get_coords(depth_frame, results) 
+                    coord: Optional[np.ndarray] = next(
+                        (c for i, c in zip(id_list, coords_list) if i == target_id),
+                        None
+                    )
+
+                    if coord is None:
+                        print("Tomato not found")
+                        self.enable_next_input()
                     else:
-                        print(f"Tomato with id {target_id} not found.")
+                        x: int
+                        y: int
+                        z: int
+                        x, y, z = tuple(
+                            TH_Geometry.coords_gantry_m_to_steps(TH_Geometry.convert_A_from_C_to_G(coord))
+                        )
+                        print(f"Moving to tomato {target_id} at {x} {y} {z}")
+                        self.serial.move(x, y, z)
 
                 # Automatic picking
                 if tokens[0] == "pick" and tokens[1] == "all":
                     print("To be implmeneted")
                     self.enable_next_input()
+
+            # Enable input again if ACK is received
+            if self.serial.fin_received():
+                print("Received ACK")
+                self.enable_next_input()
 
             # Show the the next frame, then sleep
             if results:
@@ -166,4 +195,6 @@ class TH_Interface:
                     conf=False,
                     probs=False,
                 ))
+            else:
+                self.visual.show_frame(self.cam.get_frame()[0])
             sleep(0.1)

@@ -2,7 +2,10 @@ from __future__ import annotations
 from types import TracebackType
 from typing import Type, Optional
 from serial import Serial
-from time import sleep
+
+X_STEP_MAX: int = 38500
+Y_STEP_MAX: int = 105000
+Z_STEP_MAX: int = 81500
 
 class TH_Serial:
     
@@ -24,6 +27,17 @@ class TH_Serial:
     ) -> None:
         self.serial_conn.close()
 
+    def move(self, x: int, y: int, z: int) -> bool:
+        if x < 0 or y < 0 or z < 0:
+            return False
+        if x > X_STEP_MAX or y > Y_STEP_MAX or z > Z_STEP_MAX:
+            return False
+        self.send(f"CO {x} {y} {z}")
+        return True
+
+    def home(self) -> None:
+        self.send("HOME ")
+
     def send(self, msg: str) -> bool:
         """
         Sends a command and blocks until the ACK response is received.
@@ -36,12 +50,12 @@ class TH_Serial:
             return False
         
         self.serial_conn.write(msg.encode())
-        self._busy = False
+        self._busy = True
         return True
 
-    def ack_received(self) -> bool:
+    def fin_received(self) -> bool:
         """
-        Check if ack was received, if it was received, set status to not busy
+        Check if fin was received, if it was received, set status to not busy
         """
         
         if not self._busy:
@@ -51,8 +65,10 @@ class TH_Serial:
             return False
 
         response: str = self.serial_conn.readline().decode('utf-8').strip()
-        if response != "ACK":
-            print(f"Warning, waiting for ACK but got '{response}' instead.")
+        if response == "ACK":
+            return False
+        if response != "FIN":
+            print(f"Warning, waiting for FIN but got '{response}' instead.")
             return False
 
         self._busy = False
