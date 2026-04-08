@@ -11,6 +11,7 @@ from typing import Optional, Type
 from time import sleep
 from torch import Tensor
 import numpy as np
+import cv2
 
 # Harvester state enumeration
 class HarvestState(Enum):
@@ -190,11 +191,13 @@ class TH_Interface:
 
             # Show the the next frame, then sleep
             if results:
-                self.visual.show_frame(results.plot(
-                    line_width=2,
-                    conf=False,
-                    probs=False,
-                ))
+                self.visual.show_frame(
+                    results.plot(
+                        line_width=2,
+                        conf=False,
+                        probs=False,
+                    )
+                )
             else:
                 self.visual.show_frame(self.cam.get_frame()[0])
             sleep(0.1)

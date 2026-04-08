@@ -110,12 +110,13 @@ class TH_Model:
                 sleep(0.1)
 
     @staticmethod
-    def adjacent_pixels(depth_frame, obj_cy, obj_cx):
+    def adjacent_pixels(depth_frame, obj_cx, obj_cy):
         """
         A quick and dirty search algorithm given the depthFrame 2D Array giving depth for each pixel as well as the bbox center coords in X and Y (pixel values)
 
         The algorithm DOES NOT remember points it has already checked, so it will check inner rings when the ring value increases. Scaling this search algorithm to search a wider range is as easy as increasing the LIMIT value, but the algorithm is very costly considering it does not remember previously checked points
         """
+        LIMIT = 3
 
         #Check the center first, this is redundant but ensures we start with the best guess for the true object center of mass
         if (depth_frame[int(obj_cy), int(obj_cx)] != 0):
@@ -146,7 +147,7 @@ class TH_Model:
             id_list.append(int(tomato_id))
             
             # Calculate depth at center of detection
-            depth: float = depth_frame[int(xywh[0]), int(xywh[1])] / 1000   # In meters
+            depth: float = TH_Model.adjacent_pixels(depth_frame, int(xywh[0]), int(xywh[1])) / 1000   # In meters
 
             # Translate center and depth coordinates to gantry frame coordinates
             coords_list.append((
