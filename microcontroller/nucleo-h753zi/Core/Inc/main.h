@@ -99,6 +99,7 @@ void FZ(uint8_t *args);
 void RZ(uint8_t *args);
 void HOME(uint8_t *args);
 void CO(uint8_t *args);
+void CORDS(uint8_t *args);
 
 /* USER CODE END EFP */
 
@@ -149,7 +150,7 @@ void CO(uint8_t *args);
 #define YLED_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
-#define NUM_CMDS 8
+#define NUM_CMDS 9
 
 /* USER CODE END Private defines */
 

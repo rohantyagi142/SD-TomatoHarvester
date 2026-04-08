@@ -70,6 +70,7 @@ Command cmds[] = {
 	{"RZ", RZ},
 	{"HOME", HOME},
 	{"CO", CO},
+  {"CORDS", CORDS},
 };
 
 volatile Motor x = {0, 0, 0, MOTOR_IDLE};
@@ -132,6 +133,7 @@ const AxisGPIO z_axis = {
 	81500 // Maximum amount of steps to reach from each end of the axis
 };
 
+unsigned int max_cords[3] = {38500,105000,81500};
 unsigned int curr_cords[3] = {19250,52500,40750}; /* Int array to track where the arm in steps
 * It is currently set at the halfway point between each end of their respective axis, as it will reach there after the homing process
 */
@@ -635,7 +637,7 @@ void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
     char *cmd = strtok((char*)RxBuffer, " ");
     char *args = strtok(NULL, "\n");
 
-    // Safety: If no arguments provided, point to an empty string
+    // If no arguments provided, point to an empty string
     if (args == NULL) {
         args = "";
     }
@@ -646,6 +648,7 @@ void rxprocessing(uint8_t RxBuffer[], uint32_t RxLength){
             return;
         }
     }
+    CDC_Transmit_FS((uint8_t*)"ERR\r\n", 5);
 }
 
 
@@ -775,7 +778,7 @@ void CO(uint8_t *args) {
         motors[i]->state = MOTOR_IDLE;
 
         int32_t diff = targets[i] - curr_cords[i]; // find the difference between the target
-        if (diff == 0) continue; // No movement needed for this axis
+        if ((diff == 0) || (targets[i] > max_cords[i]) || (targets[i] < 0)) continue; // No movement needed for this axis or out of bounds command
 
         // Determine Direction and set GPIO
 
@@ -836,6 +839,13 @@ void CO(uint8_t *args) {
         motors[i]->active_window = (motors[i]->steps / 2 < RAMP_WINDOW) ? (motors[i]->steps / 2) : RAMP_WINDOW; /* active window variable checks
         */
     }
+}
+
+void CORDS(uint8_t *args) {
+  char buff[60];
+
+  sprintf(buff, "%u %u %u", curr_cords[0], curr_cords[1], curr_cords[2]);
+  CDC_Transmit_FS((uint8_t*)buff, strlen(buff));
 }
 
 /* USER CODE END 4 */
