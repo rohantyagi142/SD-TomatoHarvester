@@ -26,7 +26,7 @@ class TH_Serial:
 
     def __enter__(self) -> TH_Serial:
         self.run.set()
-        self.serial_conn = Serial(self.port, self.baudrate, timeout=1)
+        # self.serial_conn = Serial(self.port, self.baudrate, timeout=1)
 
         return self
 
