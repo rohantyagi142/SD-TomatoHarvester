@@ -38,10 +38,10 @@
 /* USER CODE BEGIN PD */
 #define false 0
 #define true 1
-#define HOME_SPEED 90
-#define MAX_SPEED_ARR 50    // Moderate top speed
-#define MIN_SPEED_ARR 600   // Safe starting speed
-#define RAMP_WINDOW   750  // 750 steps of acceleration
+#define HOME_SPEED 4		//Home speed. All speeds are time between toggles of a step. It is the number * 5 us. So Home is 90 us.
+#define MAX_SPEED_ARR 3    // Moderate top speed
+#define MIN_SPEED_ARR 30   // Safe starting speed
+#define RAMP_WINDOW   2000  // 1000 steps of acceleration
 #define HOME_CHECK 200000
 // The arm starts at the minimum speed and then progressively gets faster to the maximum speed
 /* USER CODE END PD */
@@ -75,9 +75,10 @@ Command cmds[] = {
 	{"CORDS", CORDS},
 };
 
-volatile Motor x = {0, 0, 0, MOTOR_IDLE};
-volatile Motor y = {0, 0, 0, MOTOR_IDLE};
-volatile Motor z = {0, 0, 0, MOTOR_IDLE};
+volatile Motor x = {0, 0, 0, MOTOR_IDLE, 0, 0};
+volatile Motor y = {0, 0, 0, MOTOR_IDLE, 0, 0};
+volatile Motor z = {0, 0, 0, MOTOR_IDLE, 0, 0};
+volatile uint32_t current_time = 0;
 
 uint8_t* HOME_EN = (uint8_t*)"200000";
 
@@ -277,7 +278,7 @@ static void MX_TIM2_Init(void)
   htim2.Instance = TIM2;
   htim2.Init.Prescaler = 63;
   htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 60;
+  htim2.Init.Period = 20;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim2) != HAL_OK)
@@ -466,34 +467,37 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 
     if(htim->Instance == TIM2)
     {
-        if (x.state == MOTOR_IDLE && y.state == MOTOR_IDLE && z.state == MOTOR_IDLE) {
-        	HAL_TIM_Base_Stop_IT(&htim2); // Stop the timer if nothing is moving
-        	return;
+    	if (x.state == MOTOR_IDLE && y.state == MOTOR_IDLE && z.state == MOTOR_IDLE) {
+    		HAL_TIM_Base_Stop_IT(&htim2); // Stop the timer if nothing is moving
+    	    return;
+    	}
+        current_time++;
+
+        volatile Motor *motors[3] = {&x, &y, &z};
+
+        for (int i = 0; i < 3; i++) {
+        	if (motors[i]->state == MOTOR_IDLE) {continue;}
+            // --- 1. SPEED RAMPING MATH ---
+            uint32_t rem = motors[i]->steps, tot = motors[i]->total_steps, win = motors[i]->active_window;
+            uint32_t taken = tot - rem;
+            uint32_t curr_interval = HOME_SPEED;
+
+            if (win > 0) {
+            	if (taken < win) // Accelerate
+            		curr_interval = MIN_SPEED_ARR - ((MIN_SPEED_ARR - MAX_SPEED_ARR) * taken / win);
+            	else if (rem < win) // Decelerate
+            		curr_interval = MAX_SPEED_ARR + ((MIN_SPEED_ARR - MAX_SPEED_ARR) * (win - rem) / win);
+            }
+            if (curr_interval < MAX_SPEED_ARR) curr_interval = MAX_SPEED_ARR;   //prevent too low
+
+            motors[i]->interval = curr_interval;
         }
-
-        // --- 1. SPEED RAMPING MATH ---
-        uint32_t rem = 0, tot = 0, win = 0;
-        // Identify lead motor for system speed
-        if (x.state != MOTOR_IDLE) { rem = x.steps; tot = x.total_steps; win = x.active_window; }
-        if (y.state != MOTOR_IDLE && y.steps > rem) { rem = y.steps; tot = y.total_steps; win = y.active_window; }
-        if (z.state != MOTOR_IDLE && z.steps > rem) { rem = z.steps; tot = z.total_steps; win = z.active_window; }
-
-        uint32_t taken = tot - rem;
-        uint32_t current_arr = MAX_SPEED_ARR;
-
-        if (win > 0) {
-            if (taken < win) // Accelerate
-                current_arr = MIN_SPEED_ARR - ((MIN_SPEED_ARR - MAX_SPEED_ARR) * taken / win);
-            else if (rem < win) // Decelerate
-                current_arr = MAX_SPEED_ARR + ((MIN_SPEED_ARR - MAX_SPEED_ARR) * (win - rem) / win);
-        }
-        if (current_arr < 50) current_arr = 50;   // prevent zero or too low
-        __HAL_TIM_SET_AUTORELOAD(&htim2, current_arr);
 
         // --- 2. X AXIS (XL & XH) ---
-        if (x.state != MOTOR_IDLE) {
+        if ((x.state != MOTOR_IDLE) && (current_time >= x.next_step)) {
             HAL_GPIO_TogglePin(XL_STEP_GPIO_Port, XL_STEP_Pin);
             HAL_GPIO_TogglePin(XH_STEP_GPIO_Port, XH_STEP_Pin);
+            x.next_step += x.interval;
             if(x.steps-- > 0) {
                 if ((x.steps % 2) == 0) curr_cords[0] += (x.state == MOTOR_POS) ? -1 : 1;
             } else {
@@ -507,8 +511,9 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         }
 
         // --- 3. Y AXIS ---
-        if (y.state != MOTOR_IDLE) {
+        if ((y.state != MOTOR_IDLE) && (current_time >= y.next_step)) {
             HAL_GPIO_TogglePin(Y_STEP_GPIO_Port, Y_STEP_Pin);
+            y.next_step += y.interval;
             if(y.steps-- > 0) {
                 if ((y.steps % 2) == 0) curr_cords[1] += (y.state == MOTOR_POS) ? -1 : 1;
             } else {
@@ -521,8 +526,9 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
         }
 
         // --- 4. Z AXIS ---
-        if (z.state != MOTOR_IDLE) {
+        if ((z.state != MOTOR_IDLE) && (current_time >= z.next_step)) {
             HAL_GPIO_TogglePin(Z_STEP_GPIO_Port, Z_STEP_Pin);
+            z.next_step += z.interval;
             if(z.steps-- > 0) {
                 if ((z.steps % 2) == 0) curr_cords[2] += (z.state == MOTOR_POS) ? -1 : 1;
             } else {
@@ -572,19 +578,19 @@ void FX(uint8_t *args){
 
     if (s == HOME_CHECK) {                         //function called by homing sequence
       s = (max_cords[0] + 10) * 2;             //set steps beyond bounds so it hits limit switch from anywhere
-      __HAL_TIM_SET_AUTORELOAD(&htim2, HOME_SPEED);
       //for accel/decel controls
       x.steps = s;
       x.total_steps = s;
-      x.active_window = 1;                     // no accel/decel so make window small
+      x.active_window = 0;                     // no accel/decel so make window small
+      x.next_step = current_time + HOME_SPEED;
     } else {
       if ((curr_cords[0] - s) < 0) return;     //bounds checking
       s*=2;                                   //steps are *2 because one step equals two toggles of step pin
-      __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
       //for accel/decel controls
       x.steps = s;
       x.total_steps = s;
       x.active_window = (s / 2 < RAMP_WINDOW) ? (s / 2) : RAMP_WINDOW; // Triangular if short
+      x.next_step = current_time + MAX_SPEED_ARR;
     }
 
     // Enable and Direction
@@ -593,9 +599,9 @@ void FX(uint8_t *args){
     HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_RESET);
 
+    x.state = MOTOR_POS;              //set state of motor (starts the motor because timer code runs off state)
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-    x.state = MOTOR_POS;              //set state of motor (starts the motor because timer code runs off state)
 }
 
 void RX(uint8_t *args){
@@ -605,19 +611,19 @@ void RX(uint8_t *args){
 
     if (s == HOME_CHECK) {                         //function called by homing sequence
       s = max_cords[0];         //set steps equal to half the max (divide by 2 to get half then times 2, read comment on line 701)
-      __HAL_TIM_SET_AUTORELOAD(&htim2, HOME_SPEED);
       //for accel/decel controls
       x.steps = s;
       x.total_steps = s;
-      x.active_window = 1;                     // no accel/decel so make window small
+      x.active_window = 0;                     // no accel/decel so make window small
+      x.next_step = current_time + HOME_SPEED;
     } else {
       if ((curr_cords[0] + s) > max_cords[0]) return;     //bounds checking
       s*=2;                                   //steps are *2 because one step equals two toggles of step pin
-      __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
       //for accel/decel controls
       x.steps = s;
       x.total_steps = s;
       x.active_window = (s / 2 < RAMP_WINDOW) ? (s / 2) : RAMP_WINDOW; // Triangular if short
+      x.next_step = current_time + MAX_SPEED_ARR;
     }
 
     //Enable and Direction
@@ -626,9 +632,9 @@ void RX(uint8_t *args){
     HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_SET);
 
+    x.state = MOTOR_NEG;              //set state of motor (starts the motor because timer code runs off state)
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-    x.state = MOTOR_NEG;              //set state of motor (starts the motor because timer code runs off state)
 }
 
 void FY(uint8_t *args) {
@@ -638,28 +644,28 @@ void FY(uint8_t *args) {
 
     if (s == HOME_CHECK) {                         //function called by homing sequence
       s = (max_cords[1] + 10) * 2;             //set steps beyond bounds so it hits limit switch from anywhere
-      __HAL_TIM_SET_AUTORELOAD(&htim2, HOME_SPEED);
       //for accel/decel controls
       y.steps = s;
       y.total_steps = s;
-      y.active_window = 1;                     // no accel/decel so make window small
+      y.active_window = 0;                     // no accel/decel so make window small
+      y.next_step = current_time + HOME_SPEED;
     } else {
       if ((curr_cords[1] - s) < 0) return;     //bounds checking
       s*=2;                                   //steps are *2 because one step equals two toggles of step pin
-      __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
       //for accel/decel controls
       y.steps = s;
       y.total_steps = s;
       y.active_window = (s / 2 < RAMP_WINDOW) ? (s / 2) : RAMP_WINDOW; // Triangular if short
+      y.next_step = current_time + MAX_SPEED_ARR;
     }
 
     // Enable and Direction
     HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
 
+    y.state = MOTOR_POS;
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-    y.state = MOTOR_POS;
 }
 
 
@@ -670,28 +676,28 @@ void RY(uint8_t *args) {
 
     if (s == HOME_CHECK) {                         //function called by homing sequence
       s = max_cords[1];         //set steps equal to half the max (divide by 2 to get half then times 2, read comment on line 701)
-      __HAL_TIM_SET_AUTORELOAD(&htim2, HOME_SPEED);
       //for accel/decel controls
       y.steps = s;
       y.total_steps = s;
-      y.active_window = 1;                     // no accel/decel so make window small
+      y.active_window = 0;                     // no accel/decel so make window small
+      y.next_step = current_time + HOME_SPEED;
     } else {
       if ((curr_cords[1] + s) > max_cords[1]) return;     //bounds checking
       s*=2;                                   //steps are *2 because one step equals two toggles of step pin
-      __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
       //for accel/decel controls
       y.steps = s;
       y.total_steps = s;
       y.active_window = (s / 2 < RAMP_WINDOW) ? (s / 2) : RAMP_WINDOW; // Triangular if short
+      y.next_step = current_time + MAX_SPEED_ARR;
     }
 
     //Enable and Direction
     HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_SET);
 
+    y.state = MOTOR_NEG;
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-    y.state = MOTOR_NEG;
 }
 
 void FZ(uint8_t *args) {
@@ -701,28 +707,28 @@ void FZ(uint8_t *args) {
 
     if (s == HOME_CHECK) {                         //function called by homing sequence
       s = (max_cords[2] + 10) * 2;             //set steps beyond bounds so it hits limit switch from anywhere
-      __HAL_TIM_SET_AUTORELOAD(&htim2, HOME_SPEED);
       //for accel/decel controls
       z.steps = s;
       z.total_steps = s;
-      z.active_window = 1;                     // no accel/decel so make window small
+      z.active_window = 0;                     // no accel/decel so make window small
+      z.next_step = current_time + HOME_SPEED;
     } else {
       if ((curr_cords[2] - s) < 0) return;     //bounds checking
       s*=2;                                   //steps are *2 because one step equals two toggles of step pin
-      __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
       //for accel/decel controls
       z.steps = s;
       z.total_steps = s;
       z.active_window = (s / 2 < RAMP_WINDOW) ? (s / 2) : RAMP_WINDOW; // Triangular if short
+      z.next_step = current_time + MAX_SPEED_ARR;
     }
 
     // Enable and Direction
     HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
 
+    z.state = MOTOR_POS;
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-    z.state = MOTOR_POS;
 }
 
 void RZ(uint8_t *args) {
@@ -732,28 +738,28 @@ void RZ(uint8_t *args) {
 
     if (s == HOME_CHECK) {                         //function called by homing sequence
       s = max_cords[2];         //set steps equal to half the max (divide by 2 to get half then times 2, read comment on line 701)
-      __HAL_TIM_SET_AUTORELOAD(&htim2, HOME_SPEED);
       //for accel/decel controls
       z.steps = s;
       z.total_steps = s;
-      z.active_window = 1;                     // no accel/decel so make window small
+      z.active_window = 0;                     // no accel/decel so make window small
+      z.next_step = current_time + HOME_SPEED;
     } else {
       if ((curr_cords[2] + s) > max_cords[2]) return;     //bounds checking
       s*=2;                                   //steps are *2 because one step equals two toggles of step pin
-      __HAL_TIM_SET_AUTORELOAD(&htim2, MAX_SPEED_ARR);
       //for accel/decel controls
       z.steps = s;
       z.total_steps = s;
       z.active_window = (s / 2 < RAMP_WINDOW) ? (s / 2) : RAMP_WINDOW; // Triangular if short
+      z.next_step = current_time + MAX_SPEED_ARR;
     }
 
     //Enable and Direction
     HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
     HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
 
+    z.state = MOTOR_NEG;
     __HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
     HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-    z.state = MOTOR_NEG;
 }
 
 void HOME(uint8_t *args){
@@ -798,7 +804,7 @@ void HOME(uint8_t *args){
     HAL_Delay(500);
     RZ(HOME_EN);
 
-    HAL_Delay(6000);
+    HAL_Delay(7000);
   //set current coordinates and signal finished
 	curr_cords[0] = 19250;
 	curr_cords[1] = 52500;
@@ -827,55 +833,14 @@ void CO(uint8_t *args) {
         int32_t diff = targets[i] - curr_cords[i]; // find the difference between the target
         if ((diff == 0) || (targets[i] > max_cords[i]) || (targets[i] < 0)) continue; // No movement needed for this axis or out of bounds command
 
-        // Determine Direction and set GPIO
-
-        if (diff < 0) { // Moving toward "Forward" (decreasing coordinates)
-            motors[i]->state = MOTOR_POS;
-            if (i == 0) { // X
-            	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
-            	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-                HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_SET);
-                HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_RESET);
-            } else if (i == 1) { // Y
-            	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
-            	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-                HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
-            } else if (i == 2) { // Z
-            	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
-            	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-                HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
-            }
-        } else { // Moving toward "Reverse" (increasing coordinates)
-            motors[i]->state = MOTOR_NEG;
-            if (i == 0) { // X
-            	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
-            	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-                HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_RESET);
-                HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_SET);
-            } else if (i == 1) { // Y
-            	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
-            	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-                HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_SET);
-            } else if (i == 2) { // Z
-            	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
-            	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
-                HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
-            }
-        }
 
         // Enable Motor
         if (i == 0) { // X
-        	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
-        	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
             HAL_GPIO_WritePin(XL_EN_GPIO_Port, XL_EN_Pin, GPIO_PIN_RESET);
             HAL_GPIO_WritePin(XH_EN_GPIO_Port, XH_EN_Pin, GPIO_PIN_RESET);
         } else if (i == 1) { // Y
-        	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
-        	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
             HAL_GPIO_WritePin(Y_EN_GPIO_Port, Y_EN_Pin, GPIO_PIN_RESET);
         } else if (i == 2) { // Z
-        	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
-        	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
             HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_RESET);
         }
 
@@ -885,8 +850,40 @@ void CO(uint8_t *args) {
         motors[i]->total_steps = dist * 2; //
         motors[i]->active_window = (motors[i]->steps / 2 < RAMP_WINDOW) ? (motors[i]->steps / 2) : RAMP_WINDOW; /* active window variable checks
         */
+
+        // Determine Direction and set GPIO
+
+        if (diff < 0) { // Moving toward "Forward" (decreasing coordinates)
+            if (i == 0) { // X
+                HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_SET);
+                HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_RESET);
+            } else if (i == 1) { // Y
+                HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_RESET);
+            } else if (i == 2) { // Z
+                HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_SET);
+            }
+            motors[i]->next_step = current_time + MAX_SPEED_ARR;
+            motors[i]->state = MOTOR_POS;
+        	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
+        	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
+        } else { // Moving toward "Reverse" (increasing coordinates)
+            if (i == 0) { // X
+                HAL_GPIO_WritePin(XL_DIR_GPIO_Port, XL_DIR_Pin, GPIO_PIN_RESET);
+                HAL_GPIO_WritePin(XH_DIR_GPIO_Port, XH_DIR_Pin, GPIO_PIN_SET);
+            } else if (i == 1) { // Y
+                HAL_GPIO_WritePin(Y_DIR_GPIO_Port, Y_DIR_Pin, GPIO_PIN_SET);
+            } else if (i == 2) { // Z
+                HAL_GPIO_WritePin(Z_DIR_GPIO_Port, Z_DIR_Pin, GPIO_PIN_RESET);
+            }
+            motors[i]->next_step = current_time + MAX_SPEED_ARR;
+            motors[i]->state = MOTOR_NEG;
+        	__HAL_TIM_SET_COUNTER(&htim2, 0); // Reset counter
+        	HAL_TIM_Base_Start_IT(&htim2);    // Start/Restart the timer
+        }
     }
 }
+
+//Debug functions
 
 void CORDS(uint8_t *args) {
   char buff[60];
