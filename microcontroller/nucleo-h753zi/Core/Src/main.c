@@ -94,7 +94,7 @@ static void MX_TIM1_Init(void);
 static void MX_TIM2_Init(void);
 extern void FreeRTOS_Init(void);
 /* USER CODE BEGIN PFP */
-
+void LIMIT_SANITY(uint8_t pair);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -138,6 +138,7 @@ int main(void)
   HAL_TIM_Base_Start_IT(&htim2);
   uint8_t *args = 0;        //junk value
   HOME(args);               //call home at beginning
+  //LIMIT_SANITY(1);
 
   /* USER CODE END 2 */
 
@@ -762,6 +763,7 @@ void HOME(uint8_t *args){
   HAL_GPIO_WritePin(Z_EN_GPIO_Port, Z_EN_Pin, GPIO_PIN_SET);
 
   //X axis
+
   FX(HOME_EN);
 	while(HAL_GPIO_ReadPin(XL_LIMIT_GPIO_Port, XL_LIMIT_Pin) == GPIO_PIN_RESET) {
 		if (x.steps > 2){
@@ -785,8 +787,9 @@ void HOME(uint8_t *args){
    RY(HOME_EN);
 
    //Z axis
-   FZ(HOME_EN);
-  	while(HAL_GPIO_ReadPin(Z_LIMIT_GPIO_Port, Z_LIMIT_Pin) == GPIO_PIN_RESET) {
+
+  FZ(HOME_EN);
+  	  while(HAL_GPIO_ReadPin(Z_LIMIT_GPIO_Port, Z_LIMIT_Pin) == GPIO_PIN_RESET) {
   		if (z.steps > 2){
   			z.steps = max_cords[2];				//reset the steps so if the motor drivers are off but the stm isn't it will indefinitely try to get to the limit switch
   		}
@@ -890,6 +893,28 @@ void CORDS(uint8_t *args) {
 
   sprintf(buff, "%u %u %u", curr_cords[0], curr_cords[1], curr_cords[2]);
   CDC_Transmit_FS((uint8_t*)buff, strlen(buff));
+}
+
+void LIMIT_SANITY(uint8_t pair){
+	while(1){
+		if (pair == 1){
+			if (HAL_GPIO_ReadPin(XL_LIMIT_GPIO_Port, XL_LIMIT_Pin) == GPIO_PIN_SET){
+				HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
+			}
+		} else if (pair == 2){
+			if (HAL_GPIO_ReadPin(XH_LIMIT_GPIO_Port, XH_LIMIT_Pin) == GPIO_PIN_SET){
+				HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
+			}
+		} else if (pair == 3){
+			if (HAL_GPIO_ReadPin(Y_LIMIT_GPIO_Port, Y_LIMIT_Pin) == GPIO_PIN_SET){
+				HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
+			}
+		} else if (pair == 4){
+			if (HAL_GPIO_ReadPin(Z_LIMIT_GPIO_Port, Z_LIMIT_Pin) == GPIO_PIN_SET){
+				HAL_GPIO_TogglePin(RLED_GPIO_Port, RLED_Pin);
+			}
+		}
+	}
 }
 
 /* USER CODE END 4 */
