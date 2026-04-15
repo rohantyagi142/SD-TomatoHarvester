@@ -143,7 +143,7 @@ class TH_Interface:
                     self.enable_next_input()
 
                 # Conf command
-                if tokens[0] == "conf":
+                elif tokens[0] == "conf":
                     if len(tokens) == 1:
                         print(f"Current model confidence threshold = {self.model.conf}")
                     else:
@@ -152,16 +152,20 @@ class TH_Interface:
                     self.enable_next_input()
 
                 # Home command
-                if tokens[0] == "home":
+                elif tokens[0] == "home":
                     self.serial.home()
 
+                # Move to origin command
+                elif tokens[0] == "moveo":
+                    self.serial.execute_cmds(["CO 1000 1000 1000"])
+
                 # Execute sequence of raw commands
-                if tokens[0] == "execute":
+                elif tokens[0] == "execute":
                     cmd_list: list[str] = eval(" ".join(tokens[1:]))
                     self.serial.execute_cmds(cmd_list)
 
                 # List tomatoes command
-                if tokens[0] == "ls":
+                elif tokens[0] == "ls":
                     if not results:
                         print("Model has not produced any results yet")
                     else:
@@ -171,13 +175,13 @@ class TH_Interface:
                     self.enable_next_input()
 
                 # Move to coordinates
-                if tokens[0] == "move":
+                elif tokens[0] == "move":
                     if not self.serial.move(int(tokens[1]), int(tokens[2]), int(tokens[3])):
                         print("An input is out of bounds, cannot move.")
                         self.enable_next_input()
 
                 # Go to single tomato command
-                if tokens[0] == "pick" and tokens[1].isdigit():
+                elif tokens[0] == "pick" and tokens[1].isdigit():
                     target_id: int = int(tokens[1])
 
                     loc_gan_steps: Optional[np.ndarray] = next(
@@ -197,17 +201,19 @@ class TH_Interface:
                         self.serial.move(x, y, z)
 
                 # Automatic picking
-                if tokens[0] == "pick" and tokens[1] == "all":
+                elif tokens[0] == "pick" and tokens[1] == "all":
 
                     # Plan
-                    coords_cam_m = TH_Geometry.path_planner(
-                        list(c for c, v in zip(coords_gan_steps, coords_in_range) if v)
-                    )
+                    reachable_coords: list[np.ndarray] = list(c for c, v in zip(coords_gan_steps, coords_in_range) if v)
+                    print(f"Picking {len(reachable_coords)} tomatoes")
+                    print("\n".join(str(c) for c in reachable_coords))
+
+                    reachable_coords = TH_Geometry.path_planner(reachable_coords)
 
                     # Assemble route 
                     route_list: list[np.ndarray] = []
                     tomato: np.ndarray
-                    for tomato in coords_cam_m:
+                    for tomato in reachable_coords:
                         route_list.append(tomato + np.array([0, 0, -20000]))
                         route_list.append(tomato + np.array([0, 0, -5000]))
                         route_list.append(tomato + np.array([0, 0, -20000]))
@@ -217,6 +223,11 @@ class TH_Interface:
                     self.serial.execute_cmds(
                         list(f"CO {target[0]} {target[1]} {target[2]}" for target in route_list)
                     )
+
+                # Invlaid command
+                else:
+                    print("Invalid command")
+                    self.enable_next_input()
 
             # Enable input again if ACK is received
             if not self.serial.is_busy() and prev_serial_busy:

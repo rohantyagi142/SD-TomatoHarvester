@@ -42,6 +42,6 @@ class TH_Visuals:
             color: tuple[int, int, int] = GREEN if valid else GREY
 
             cv2.rectangle(img, pt1, pt2, color, 2)
-            cv2.putText(img, str(tom_id), (pt1[0], pt1[1]-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+            cv2.putText(img, str(tom_id), (pt1[0], pt1[1]-10), cv2.FONT_HERSHEY_SIMPLEX, 1, color, 2)
 
         return img
