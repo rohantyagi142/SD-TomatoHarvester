@@ -6,6 +6,7 @@ ser: Serial
 with Serial('/dev/ttyACM1', 115200, timeout=0.01) as ser:
 
     ser.write("HOME ".encode("utf-8"))
+    print("Sent")
 
     # Wait for and read serial response
     while not ser.in_waiting:

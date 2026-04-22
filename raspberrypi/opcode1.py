@@ -9,7 +9,7 @@ time.sleep(2)
 
 try:
     while True:
-        message = "CORDS \r\n"
+        message = "CO 19250 52500 30750 \r\n"
         ser.write(message.encode('utf-8'))
         print(f"Sent -> {message.strip()}")
 
