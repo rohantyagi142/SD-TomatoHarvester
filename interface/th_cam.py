@@ -32,6 +32,9 @@ class TH_Cam:
         self.pipeline.stop()
 
     def get_frame(self) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Gets a single rgb and depth frame from the oak d camera.
+        """
         messageGroup: ADatatype = self.queue.get()
         return (
             messageGroup["rgb"].getCvFrame(),
@@ -40,6 +43,9 @@ class TH_Cam:
 
     @staticmethod
     def setup_cam() -> tuple[Pipeline, MessageQueue, Camera]: 
+        """
+        Sets up the oak d depth camera according to examples in their docuentation.
+        """
         print("Setting up depth camera")
         RGB_SOCKET: CameraBoardSocket = CameraBoardSocket.CAM_A
         LEFT_SOCKET: CameraBoardSocket = CameraBoardSocket.CAM_B

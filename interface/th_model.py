@@ -139,6 +139,9 @@ class TH_Model:
 
     @staticmethod
     def get_coords(depth_frame: np.ndarray, results: Results) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Extracts a list of object ids and coordinates in meters from the camera coordinate frame.
+        """
         id_list: list[int] = []
         coords_list: list[tuple[float, float, float]] = []
 

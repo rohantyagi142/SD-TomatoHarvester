@@ -78,18 +78,27 @@ class TH_Interface:
                 self._enable_input = False
     
     def get_input(self) -> Optional[str]:
+        """
+        Gets the last input the user entered. If the user has not provided another input since this was called
+        last, this function returns None.
+        """
         with self.lock:
             raw_input: str = self._latest_input
             self._latest_input = None
             return raw_input
 
     def enable_next_input(self) -> None:
+        """
+        Must be called after a user input is received to prompt the input thread to get another input from the user.
+        A command that needs time to run can delay calling this function to force the user to wait for the command
+        completeion before they can enter a new command.
+        """
         with self.lock:
             self._enable_input = True
     
     def controller_loop(self) -> None:
         """
-        Thread that coordinates other resources
+        Thread that coordinates other resources and runs the main state machine of the gantry.
         """
         self.run.set()
 

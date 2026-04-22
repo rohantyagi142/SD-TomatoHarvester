@@ -66,10 +66,16 @@ class TH_Geometry:
 
     @staticmethod
     def coords_gantry_m_to_steps(coords: np.ndarray) -> list[int]:
+        """
+        Converts coodinates in gantry meters to gantry steps.
+        """
         return list(int(x / METERS_PER_STEP) for x in coords)
 
     @staticmethod
     def path_planner(coordinateArray):
+        """
+        Sorts and returns points in an optimal route.
+        """
 
         sortingList = copy.deepcopy(coordinateArray)
         solution = []

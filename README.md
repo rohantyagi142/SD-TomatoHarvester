@@ -1,6 +1,21 @@
-Seinor design fall 2025 code and schematics repositiory
+# Senior design fall 2025 code and schematics repository
 
 This repository is split into 3 folders:
-- raspberrypi: Code deployed to the raspberry pi
-- microcontroller: Code deployed to each microcontroller
+- interface: Module that runs the interface, vision, and STM communication code
+- microcontroller: Code deployed to the STM microcontroller
 - schematics: KiCad schematics of the electrical systems
+
+## Interface
+
+This folder is a module and should be run with `python -m interface` from the root directory of this repository. Program execution begins in `interface/__main__.py`, and from there several threads are spawned with python context managers to handle various tasks. There is a tread for:
+
+- Serial communication: Sends and waits for responses to and from the STM without blocking other program executions.
+- Interface: Updates the camera livestream, process user inputs, and run the interface state machine.
+- Keyboard Inputs: Blocks on an `input()` call to get user user input without blocking other program executions.
+- Model Inferences: The model runs on a separate thread because it can take a significant amount of time to perform a single inference and would slow down whatever other thread it is placed on.
+
+For these threads and relevant gantry functions, look in the appropriate `th_*.py` file. One of the most important functions for the user interface specifically is `controller_loop()` in `th_interface.py`. This is the loop that runs the state machine and actually executes commands. **To being understanding how the program works, START HERE.** Function and classes are well documented and code is separated into files based on functionality.
+
+## Python Environment Management
+
+The python environment is managed by Poetry. The Jetson is set to automatically activate the environment on start up. The startup message provides instructions on how to disable this behavior. Poetry is basically a wrapper for pip, so instead of running `pip install <library>` simply run `poetry add <library>` instead. Poetry will handel dependency and version solving for you.
