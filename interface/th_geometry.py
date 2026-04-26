@@ -30,9 +30,10 @@ class TH_Geometry:
         G_ROT_Y = 0.0
         G_ROT_Z = 0.0
         # Frame Camera relative to the origin
-        #C_ORIGIN = np.array([0.08, 0.925, -0.25]) #.067, .95, -.25 TOP MOUNT
-        C_ORIGIN = np.array([0.08, -.22, -0.25]) 
-        C_ROT_X = -45.0  
+        C_ORIGIN = np.array([0.08, 0.925, -0.25]) #.067, .95, -.25 TOP MOUNT
+        #C_ORIGIN = np.array([0.08, -.22, -0.25]) 
+        #C_ROT_X = -45.0                            Commented is when the camera is mounted on the bottom of the gantry
+        C_ROT_X = 38.0  
         C_ROT_Y = 0.0
         C_ROT_Z = 0.0
 

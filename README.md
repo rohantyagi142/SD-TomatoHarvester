@@ -1,7 +1,8 @@
 # Senior design fall 2025 code and schematics repository
 
-This repository is split into 3 folders:
+This repository is split into 4 folders:
 - interface: Module that runs the interface, vision, and STM communication code
+- depthvision: Prototype functions and python files, camera interface, algorithms
 - microcontroller: Code deployed to the STM microcontroller
 - schematics: KiCad schematics of the electrical systems
 
