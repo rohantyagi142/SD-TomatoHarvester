@@ -1,4 +1,4 @@
-Senior design fall 2025 code and schematics repository
+# Senior design fall 2025 code and schematics repository
 
 This repository is split into 4 folders:
 - microcontroller: Code deployed to the stm microcontroller. Everything in this folder is used on the STM.
