@@ -57,7 +57,7 @@ typedef struct {
     uint32_t active_window; //used to set windows for accel/decel
     MotorState state;		//tracks motor state using enums above
     uint32_t next_step;		//helps interrupt track next time to take action
-    uint32_t interval;		//clock triggers every 5 us. So an increase in the interval of 1 will increase speed by 5 us.
+    uint32_t interval;		//clock triggers every 20 us. So an increase in the interval of 1 will increase speed by 20 us.
 } Motor;
 
 /* USER CODE END PTD */
