@@ -8,7 +8,7 @@ This repository is split into 4 folders:
 
 ## Interface
 
-This folder is contains the interface module and provides a text interface and commands to access various gantry functions. The module and should be run with `python -m interface` from the root directory of this repository.
+This folder contains the interface module and provides a text interface and commands to access various gantry functions. The module should be run with `python -m interface` from the root directory of this repository.
 
 Current commands:
 - `home`: Begins the homing sequence.
