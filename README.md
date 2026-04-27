@@ -8,7 +8,18 @@ This repository is split into 4 folders:
 
 ## Interface
 
-This folder is a module and should be run with `python -m interface` from the root directory of this repository. Program execution begins in `interface/__main__.py`, and from there several threads are spawned with python context managers to handle various tasks. There is a tread for:
+This folder is contains the interface module and provides a text interface and commands to access various gantry functions. The module and should be run with `python -m interface` from the root directory of this repository.
+
+Current commands:
+- `home`: Begins the homing sequence.
+- `ls`: Lists all currently detected tomatoes in various relevant coordinate frames.
+- `pick <tomato id>`: Moves the arm to the position of the specified tomato.
+- `pick all`: Moves the arm to each identified tomato in a sequence.
+- `move <x> <y> <z>`: Tells the gantry to move to the requested xyz coordinates in stepper motor STEPS.
+- `moveo`: Moves to the origin 0 0 0.
+- `exit`: Exits the program.
+
+Program execution begins in `interface/__main__.py`, and from there several threads are spawned with python context managers to handle various tasks. There is a tread for:
 
 - Serial communication: Sends and waits for responses to and from the STM without blocking other program executions.
 - Interface: Updates the camera livestream, process user inputs, and run the interface state machine.
