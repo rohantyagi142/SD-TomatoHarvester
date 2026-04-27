@@ -44,13 +44,11 @@ typedef struct {
 } Command;
 
 
-
 /* USER CODE BEGIN PTD */
 typedef enum {
     MOTOR_IDLE,
     MOTOR_POS,
-    MOTOR_NEG,
-    MOTOR_HOMING
+    MOTOR_NEG
 } MotorState;
 
 typedef struct {
@@ -60,19 +58,6 @@ typedef struct {
     MotorState state;
 } Motor;
 
-typedef struct  {
-	uint16_t motor_en_pin;
-	GPIO_TypeDef* motor_en_port;
-	uint16_t motor_dir_pin;
-	GPIO_TypeDef* motor_dir_port;
-	unsigned int extend_dir;  // Whichever GPIO direction moves the motor towards its associated limit switch.
-	uint16_t motor_step_pin;
-	GPIO_TypeDef* motor_step_port;
-	uint16_t limit_pin;
-	GPIO_TypeDef* limit_port;
-
-	unsigned long int step_range;  // Range of motor in steps
-} AxisGPIO;
 /* USER CODE END PTD */
 /* USER CODE END ET */
 
@@ -100,6 +85,7 @@ void FZ(uint8_t *args);
 void RZ(uint8_t *args);
 void HOME(uint8_t *args);
 void CO(uint8_t *args);
+void CORDS(uint8_t *args);
 
 /* USER CODE END EFP */
 
@@ -150,7 +136,7 @@ void CO(uint8_t *args);
 #define YLED_GPIO_Port GPIOB
 
 /* USER CODE BEGIN Private defines */
-#define NUM_CMDS 8
+#define NUM_CMDS 9
 
 /* USER CODE END Private defines */
 
