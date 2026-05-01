@@ -32,10 +32,8 @@ For these threads and relevant gantry functions, look in the appropriate `th_*.p
 
 The python environment is managed by Poetry. The Jetson is set to automatically activate the environment on start up. The startup message provides instructions on how to disable this behavior. Poetry is basically a wrapper for pip, so instead of running `pip install <library>` simply run `poetry add <library>` instead. Poetry will handel dependency and version solving for you.
 
-## Branch Differences From main
-- interface:
-- depthvision:
-- accel2: Only differs in STM code. Implemented accel/decel for multiple axes at the same time whereas main can only accel/decel the first/last motor to start/stop movement since they all run on the same timer. For more details visit user guide STM software section.
+## Branch Differences From main note
+accel2: Only differs in STM code. Implemented accel/decel for multiple axes at the same time whereas main can only accel/decel the first/last motor to start/stop movement since they all run on the same timer. For more details visit user guide STM software section.
 
 ## Note
 We weren't properly merging at the beginning of the project. As a result, there are many extraneous branches we have deleted. If these need to be explored for any reason they are saved as git tags. Instructions for restoring them from a tag to a branch using git commands can be found online.
